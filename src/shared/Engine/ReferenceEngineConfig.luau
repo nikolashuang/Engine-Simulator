@@ -23,6 +23,14 @@ local ReferenceEngineConfig = {}
 ReferenceEngineConfig.Inline4_2000 = {
     Name = "Reference I4 2.0 NA",
     Layout = "Inline",
+    BankAngle = 0,
+    Cylinders = { -- 94 mm bore spacing (estimate)
+        { AxisAngle = 0, PinAngle = 0, Offset = 0 },
+        { AxisAngle = 0, PinAngle = 180, Offset = 0.094 },
+        { AxisAngle = 0, PinAngle = 180, Offset = 0.188 },
+        { AxisAngle = 0, PinAngle = 0, Offset = 0.282 },
+    },
+    Crank = { Arrangement = "Flatplane", FiringOrder = { 1, 3, 4, 2 } },
     CylinderCount = 4,
     StrokesPerCycle = 4,
 
@@ -75,6 +83,7 @@ ReferenceEngineConfig.Inline4_2000 = {
             PerCompressionRatio = 3.5, -- (estimate)
             PerKrpm = 2.5, -- Knock is worst at low speed, where the end gas has most time (estimate)
             PerLowLoad = 30, -- (estimate)
+            PerBoost = 15, -- About 1 deg per psi of boost (estimate)
             PerRichLambda = 20, -- (estimate)
             PerTenKelvin = 1.0, -- (estimate)
             PerMillimetreBore = 0.4, -- (estimate)
@@ -122,6 +131,7 @@ ReferenceEngineConfig.Inline4_2000 = {
         IdleBaseBypass = 0.25, -- (calibration)
         RevLimitHysteresisRpm = 100, -- (calibration)
         MinFiringRpm = 150, -- (estimate)
+        SyncRevolutions = 2, -- (estimate) worst case to see the crank's missing tooth and the cam phase: one 720 deg cycle
     },
 
     -- Per litre of displacement, see EngineThermal. All (estimate) unless noted.

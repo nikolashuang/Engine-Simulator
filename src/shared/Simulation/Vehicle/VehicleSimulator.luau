@@ -7,14 +7,24 @@ LONGITUDINAL VEHICLE SIMULATION
 Engine, clutch, gearbox and a point-mass vehicle on a flat road, at fixed steps.
 
     engine:   I_e * dw_e/dt = T_engine - T_clutch                   (EngineSimulator.Step)
-    vehicle:  m_eff * dv/dt = T_clutch * G * eta / r - F_drag - F_roll - F_brake
+    vehicle:  m_eff * dv/dt = T_clutch * G * eta / r - F_drag - F_roll - F_grade - F_brake
               G = gear ratio x final drive, m_eff = m + I_wheels / r^2
 
-The clutch is a friction coupling. Each step it carries the torque that would make engine and
-gearbox input speeds equal at the end of the step (locked), unless that exceeds what it can
-carry; then it slips at its limit. The limit is the smallest of clutch capacity, tyre grip
-(with longitudinal weight transfer) and, on a motorcycle, the wheelie limit. Wheelspin is
-represented as slip at that limit rather than with a separate spinning wheel.
+The clutch and the driven tyre are friction couplings. Each step the drive carries the torque
+that would make engine and road speeds equal at the end of the step (stuck), unless that
+exceeds what it can carry; then it slips at its limit. The limit is the smallest of clutch
+capacity, tyre grip and, on a motorcycle, the wheelie limit. Tyre grip uses the axle load
+(static split, longitudinal and grade weight transfer, aero lift) and the slip curve: once the
+tyre breaks away it spins with the engine and its friction falls with slip ratio, until the
+drive torque falls back under it. Brakes are split front/rear and each axle locks (or ABS
+holds it) at its own grip.
+
+The clutch is automatic unless VehicleInput.ClutchPedal is set; then the pedal sets engagement
+directly, so a careless release stalls the engine. Pulling away, the automatic clutch works like a
+driver feeding the pedal out: it starts to bite at ClutchEngageStartRpm and closes over
+AUTO_CLUTCH_ENGAGE_TIME, easing back only if the engine sags toward a stall, so the engine is pulled
+down to road speed and locks within about a second, then climbs with the road. Slip heats the clutch (Drivetrain), and a hot
+clutch fades.
 
 The engine never knows a vehicle exists: it only sees EngineInput.LoadTorque.
 
@@ -23,18 +33,31 @@ The engine never knows a vehicle exists: it only sees EngineInput.LoadTorque.
 local VehicleTypes = require("./VehicleTypes")
 local EngineTypes = require("../Engine/EngineTypes")
 local EngineSimulator = require("../Engine/EngineSimulator")
+local Drivetrain = require("./Drivetrain")
 
 type VehicleConfiguration = VehicleTypes.VehicleConfiguration
 type VehicleInput = VehicleTypes.VehicleInput
 type VehicleState = VehicleTypes.VehicleState
 type EngineConfiguration = EngineTypes.EngineConfiguration
+type TransmissionMode = VehicleTypes.TransmissionMode
 
 local GRAVITY = 9.80665 -- m/s^2
 local AIR_DENSITY = 1.184 -- kg/m^3 at 25 C, 101325 Pa
+local CORNER_SCRUB_FACTOR = 0.3 -- (estimate) share of the lateral force past the grip limit that scrubs speed
 local RADIANS_PER_SECOND_PER_RPM = 2 * math.pi / 60
 local STANDSTILL_SPEED = 1e-6 -- m/s
 local REV_MATCH_TOLERANCE = 0.98 -- Blip until the engine is within 2% of the new gear's speed
+local SLIP_REFERENCE_SPEED = 0.5 -- m/s, keeps the slip ratio finite at standstill
 local REV_MATCH_THROTTLE_BAND = 0.10 -- Blip eases off over the last 10% of the gap (the manifold lags)
+local AUTO_CLUTCH_ENGAGE_TIME = 0.6 -- s from first bite to fully in when pulling away (estimate: a brisk driver)
+local AUTO_CLUTCH_STALL_GUARD = 1.2 -- x ClutchReleaseRpm; below this the automatic clutch eases back out (estimate)
+local MANUAL_SHIFT_PEDAL = 0.8 -- Manual gearbox: the pedal must be at least this far down to change gear
+local AUTO_UPSHIFT_FRACTION_LIGHT = 0.45 -- x rev limit, automatic upshift with the throttle closed (estimate)
+local AUTO_UPSHIFT_FRACTION_FULL = 0.94 -- x rev limit, automatic upshift at full throttle (estimate)
+local AUTO_DOWNSHIFT_FRACTION_LIGHT = 0.22 -- x rev limit, automatic downshift with the throttle closed (estimate)
+local AUTO_DOWNSHIFT_FRACTION_FULL = 0.5 -- x rev limit, automatic kickdown at full throttle (estimate)
+local AUTO_DOWNSHIFT_MARGIN = 0.9 -- Never downshift into a gear that would land above this share of the upshift RPM
+local AUTO_CLUTCH_GRIP_MARGIN = 0.95 -- While coming out, the automatic clutch carries at most this share of tyre grip (estimate)
 
 local VehicleSimulator = {}
 
@@ -61,9 +84,21 @@ function VehicleSimulator.NewState(engineConfig: EngineConfiguration): VehicleSt
         ClutchTorque = 0,
         ClutchLocked = false,
         ClutchHeld = false,
+        ClutchLaunch = 0,
         DriveLimit = "None",
         DriveForce = 0,
         ResistanceForce = 0,
+        ClutchTemperature = Drivetrain.AMBIENT_TEMPERATURE,
+        ClutchSlipPower = 0,
+        TyreSliding = false,
+        WheelSpeed = 0,
+        SlipRatio = 0,
+        FrontLocked = false,
+        RearLocked = false,
+        FrontLoad = 0,
+        RearLoad = 0,
+        LateralAcceleration = 0,
+        GripUsage = 0,
     }
 end
 
@@ -74,6 +109,8 @@ function VehicleSimulator.NewInput(): VehicleInput
         IgnitionOn = false,
         StarterEngaged = false,
         DynoLoadTorque = 0,
+        ClutchPedal = nil,
+        Road = nil,
     }
 end
 
@@ -126,6 +163,54 @@ function VehicleSimulator.GetRevMatchThrottle(vehicle: VehicleConfiguration, sta
     return math.clamp(gap / REV_MATCH_THROTTLE_BAND, 0, 1)
 end
 
+-- Shift behaviour for automated driving (drag launches, test scripts): +1 when the engine has
+-- reached the upshift RPM in a gear below top and no shift is in progress, otherwise 0.
+function VehicleSimulator.GetAutoShiftDirection(vehicle: VehicleConfiguration, state: VehicleState, upshiftRpm: number): number
+    if state.ShiftTimer > 0 then return 0 end
+    if state.Gear <= 0 or state.Gear >= #vehicle.Drivetrain.GearRatios then return 0 end
+    if state.Engine.Rpm < upshiftRpm then return 0 end
+
+    return 1
+end
+
+-- Gearbox modes in the order the player cycles through them
+VehicleSimulator.TRANSMISSION_MODES = { "Automatic", "Sequential", "Manual" } :: { TransmissionMode }
+
+-- Whether the player may change gear by hand: a Manual gearbox needs the clutch pedal down
+function VehicleSimulator.CanShiftByHand(mode: TransmissionMode, pedal: number?): boolean
+    if mode ~= "Manual" then return true end
+
+    return (pedal or 0) >= MANUAL_SHIFT_PEDAL
+end
+
+-- Clutch pedal sent to the simulator: a Manual gearbox has no automatic clutch, so a released pedal is fully in
+function VehicleSimulator.GetPedalForMode(mode: TransmissionMode, pedal: number?): number?
+    if mode == "Manual" then return pedal or 0 end
+
+    return pedal
+end
+
+-- Automatic gearbox: +1, -1 or 0. Shift points rise with throttle (short-shifts when cruising, holds
+-- gears and kicks down when floored). Never leaves or selects neutral; that stays the player's choice.
+function VehicleSimulator.GetAutomaticShiftDirection(vehicle: VehicleConfiguration, engineConfig: EngineConfiguration, state: VehicleState, throttle: number): number
+    if state.ShiftTimer > 0 or state.Gear <= 0 then return 0 end
+
+    local gears = vehicle.Drivetrain.GearRatios
+    local load = math.clamp(throttle, 0, 1)
+    local limit = engineConfig.Limits.RevLimitRpm
+    local rpm = state.Engine.Rpm
+    local upshiftRpm = limit * (AUTO_UPSHIFT_FRACTION_LIGHT + (AUTO_UPSHIFT_FRACTION_FULL - AUTO_UPSHIFT_FRACTION_LIGHT) * load)
+    if state.Gear < #gears and rpm >= upshiftRpm then return 1 end
+
+    if state.Gear > 1 then
+        local downshiftRpm = limit * (AUTO_DOWNSHIFT_FRACTION_LIGHT + (AUTO_DOWNSHIFT_FRACTION_FULL - AUTO_DOWNSHIFT_FRACTION_LIGHT) * load)
+        local lowerGearRpm = rpm * gears[state.Gear - 1] / gears[state.Gear]
+        if rpm < downshiftRpm and lowerGearRpm < upshiftRpm * AUTO_DOWNSHIFT_MARGIN then return -1 end
+    end
+
+    return 0
+end
+
 --FORCES--
 
 -- Effective translating mass: the wheels' rotation adds I / r^2
@@ -133,23 +218,42 @@ function VehicleSimulator.GetEffectiveMass(vehicle: VehicleConfiguration): numbe
     return vehicle.Mass + vehicle.WheelInertia / (vehicle.WheelRadius * vehicle.WheelRadius)
 end
 
--- Drag and rolling resistance (N); zero at standstill
-function VehicleSimulator.GetRoadLoad(vehicle: VehicleConfiguration, speed: number): number
+-- cos and sin of the road angle for a grade (rise over run)
+function VehicleSimulator.GetGradeAngle(grade: number): (number, number)
+    local cosine = 1 / math.sqrt(1 + grade * grade)
+    return cosine, grade * cosine
+end
+
+-- Aerodynamic drag and rolling resistance (N); zero at standstill. Drag uses air speed (road speed + head wind).
+function VehicleSimulator.GetRoadLoad(vehicle: VehicleConfiguration, speed: number, headWind: number?, gradeCosine: number?): number
     if speed <= STANDSTILL_SPEED then return 0 end
 
-    local drag = 0.5 * AIR_DENSITY * vehicle.DragArea * speed * speed
-    local rolling = vehicle.RollingResistance * vehicle.Mass * GRAVITY
+    local airSpeed = speed + (headWind or 0)
+    local drag = 0.5 * AIR_DENSITY * vehicle.DragArea * airSpeed * math.abs(airSpeed)
+    local rolling = vehicle.RollingResistance * vehicle.Mass * GRAVITY * (gradeCosine or 1)
 
     return drag + rolling
 end
 
--- Normal load on the driven axle with longitudinal weight transfer: dN_rear = m * a * h / L
-function VehicleSimulator.GetDrivenAxleLoad(vehicle: VehicleConfiguration, acceleration: number): number
-    local weight = vehicle.Mass * GRAVITY
-    local transfer = vehicle.Mass * acceleration * vehicle.CgHeight / vehicle.Wheelbase
+-- Normal load on each axle (N): static split, longitudinal transfer m*(a + g*sin)*h/L, aero lift
+function VehicleSimulator.GetAxleLoads(vehicle: VehicleConfiguration, acceleration: number, speed: number?, grade: number?): (number, number)
+    local cosine, sine = VehicleSimulator.GetGradeAngle(grade or 0)
+    local weight = vehicle.Mass * GRAVITY * cosine
+    local transfer = vehicle.Mass * (acceleration + GRAVITY * sine) * vehicle.CgHeight / vehicle.Wheelbase
     local rear = math.clamp(weight * vehicle.StaticRearFraction + transfer, 0, weight)
+    local front = weight - rear
 
-    return if vehicle.DrivenAxle == "Rear" then rear else weight - rear
+    local airSpeed = speed or 0
+    local dynamicPressure = 0.5 * AIR_DENSITY * airSpeed * airSpeed
+    front = math.max(front - dynamicPressure * vehicle.LiftAreaFront, 0)
+    rear = math.max(rear - dynamicPressure * vehicle.LiftAreaRear, 0)
+
+    return front, rear
+end
+
+function VehicleSimulator.GetDrivenAxleLoad(vehicle: VehicleConfiguration, acceleration: number, speed: number?, grade: number?): number
+    local front, rear = VehicleSimulator.GetAxleLoads(vehicle, acceleration, speed, grade)
+    return if vehicle.DrivenAxle == "Rear" then rear else front
 end
 
 -- Acceleration at which the front wheel unloads: g * (1 - rear fraction) * L / h
@@ -157,13 +261,81 @@ function VehicleSimulator.GetWheelieAcceleration(vehicle: VehicleConfiguration):
     return GRAVITY * (1 - vehicle.StaticRearFraction) * vehicle.Wheelbase / vehicle.CgHeight
 end
 
-function VehicleSimulator.GetClutchEngagement(vehicle: VehicleConfiguration, rpm: number, held: boolean): number
+-- Slip ratio bounded to [-1, 1]: (wheel - road) / max(|wheel|, |road|)
+-- Fastest steady speed round a corner: m v^2 / R = mu (m g - q * lift area), lift area < 0 = downforce
+function VehicleSimulator.GetCornerSpeed(vehicle: VehicleConfiguration, radius: number, surface: number?): number
+    if radius <= 0 then return math.huge end
+    local mu = vehicle.TireFriction * (surface or 1)
+    local liftArea = vehicle.LiftAreaFront + vehicle.LiftAreaRear
+    local denominator = vehicle.Mass / radius + mu * 0.5 * AIR_DENSITY * liftArea
+    if denominator <= 0 then return math.huge end
+    return math.sqrt(mu * vehicle.Mass * GRAVITY / denominator)
+end
+
+-- Friction circle: the share of tyre grip left for driving and braking when a corner uses some of it
+function VehicleSimulator.GetLongitudinalGripFactor(gripUsage: number): number
+    return math.sqrt(math.max(1 - gripUsage * gripUsage, 0))
+end
+
+function VehicleSimulator.GetSlipRatio(wheelSpeed: number, roadSpeed: number): number
+    local reference = math.max(math.abs(wheelSpeed), math.abs(roadSpeed), SLIP_REFERENCE_SPEED)
+    return (wheelSpeed - roadSpeed) / reference
+end
+
+-- Share of peak friction the tyre gives at a slip ratio: 1 up to the peak, then falling to the sliding factor
+function VehicleSimulator.GetTyreFrictionFactor(vehicle: VehicleConfiguration, slipRatio: number): number
+    local slip = math.abs(slipRatio)
+    local peak = vehicle.TireSlipPeak
+    if slip <= peak then return 1 end
+
+    local fraction = math.min((slip - peak) / (1 - peak), 1)
+    return 1 - fraction * (1 - vehicle.TireSlidingFactor)
+end
+
+-- Brake force each axle gives (N) and whether it locked. Demand above an axle's grip locks it
+-- (sliding friction) unless ABS holds it at peak grip.
+function VehicleSimulator.GetBrakeForces(vehicle: VehicleConfiguration, brake: number, frontLoad: number, rearLoad: number, surface: number): (number, number, boolean, boolean)
+    local brakes = vehicle.Brakes
+    local demand = math.clamp(brake, 0, 1) * brakes.MaxForce
+    local peak = vehicle.TireFriction * surface
+    local sliding = peak * vehicle.TireSlidingFactor
+
+    local function Axle(axleDemand: number, load: number): (number, boolean)
+        local grip = peak * load
+        if axleDemand <= grip then return axleDemand, false end
+        if brakes.Abs then return grip, false end
+        return sliding * load, true
+    end
+
+    local front, frontLocked = Axle(demand * brakes.FrontFraction, frontLoad)
+    local rear, rearLocked = Axle(demand * (1 - brakes.FrontFraction), rearLoad)
+    return front, rear, frontLocked, rearLocked
+end
+
+function VehicleSimulator.GetClutchEngagement(vehicle: VehicleConfiguration, rpm: number, held: boolean, launch: number?): number
     local drivetrain = vehicle.Drivetrain
     if held and rpm >= drivetrain.ClutchReleaseRpm then return 1 end
 
     local span = drivetrain.ClutchEngageFullRpm - drivetrain.ClutchEngageStartRpm
+    local byRpm = math.clamp((rpm - drivetrain.ClutchEngageStartRpm) / span, 0, 1)
 
-    return math.clamp((rpm - drivetrain.ClutchEngageStartRpm) / span, 0, 1)
+    return math.max(byRpm, launch or 0)
+end
+
+-- Automatic clutch while pulling away: once the engine reaches the bite RPM the pedal comes out at a
+-- steady rate; it holds if the engine sags and eases back out near a stall. Returns the new launch engagement.
+function VehicleSimulator.StepClutchLaunch(vehicle: VehicleConfiguration, launch: number, rpm: number, throttle: number, dt: number): number
+    local drivetrain = vehicle.Drivetrain
+    local rate = dt / AUTO_CLUTCH_ENGAGE_TIME
+    if rpm < drivetrain.ClutchReleaseRpm * AUTO_CLUTCH_STALL_GUARD then
+        return math.max(launch - 2 * rate, 0)
+    end
+    if throttle <= 0 and launch <= 0 then return 0 end
+    if rpm >= drivetrain.ClutchEngageStartRpm or launch > 0 then
+        return math.min(launch + rate, 1)
+    end
+
+    return launch
 end
 
 --STEP--
@@ -196,19 +368,44 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     state.RevMatching = blipThrottle ~= nil
     local engagedGear = if shifting then 0 else state.Gear
 
+    --ROAD--
+    local road = input.Road
+    local grade = if road and road.Grade then road.Grade else 0
+    local headWind = if road and road.HeadWind then road.HeadWind else 0
+    local surface = if road and road.SurfaceFriction then road.SurfaceFriction else 1
+    local gradeCosine, gradeSine = VehicleSimulator.GetGradeAngle(grade)
+
     local speed = state.Speed
     local effectiveMass = VehicleSimulator.GetEffectiveMass(vehicle)
     local radius = vehicle.WheelRadius
-    local brakeForce = math.clamp(input.Brake, 0, 1) * vehicle.TireFriction * vehicle.Mass * GRAVITY
-    local roadLoad = VehicleSimulator.GetRoadLoad(vehicle, speed)
-    local resistance = roadLoad + (if speed > STANDSTILL_SPEED then brakeForce else 0)
+    local frontLoad, rearLoad = VehicleSimulator.GetAxleLoads(vehicle, state.Acceleration, speed, grade)
 
-    --CLUTCH--
+    -- Cornering takes grip first; driving and braking get what is left. Past the limit the tyres
+    -- slide sideways, scrub speed and leave nothing for drive or brakes.
+    local cornerRadius = if road and road.CornerRadius and road.CornerRadius > 0 then road.CornerRadius else nil
+    local lateralAcceleration = if cornerRadius then speed * speed / cornerRadius else 0
+    local lateralForce = vehicle.Mass * lateralAcceleration
+    local totalGrip = vehicle.TireFriction * surface * (frontLoad + rearLoad)
+    local gripUsage = if totalGrip > 0 then lateralForce / totalGrip else 0
+    local scrubForce = if gripUsage > 1 then CORNER_SCRUB_FACTOR * (lateralForce - totalGrip) else 0
+    local longitudinalSurface = surface * VehicleSimulator.GetLongitudinalGripFactor(gripUsage)
+
+    local frontBrake, rearBrake, frontLocked, rearLocked = VehicleSimulator.GetBrakeForces(vehicle, input.Brake, frontLoad, rearLoad, longitudinalSurface)
+    local brakeForce = frontBrake + rearBrake
+    local roadLoad = VehicleSimulator.GetRoadLoad(vehicle, speed, headWind, gradeCosine)
+    local gradeForce = vehicle.Mass * GRAVITY * gradeSine
+    local moving = speed > STANDSTILL_SPEED
+    local resistance = roadLoad + gradeForce + (if moving then brakeForce + scrubForce else 0)
+
+    --CLUTCH AND TYRE--
     local ratio = VehicleSimulator.GetOverallRatio(vehicle, engagedGear)
     local clutchTorque = 0
     local locked = false
     local limit: VehicleTypes.DriveLimit = "None"
     local engagement = 0
+    local slipPower = 0
+    local tyreSliding = false
+    local wheelSpeed = speed
 
     if ratio > 0 then
         local efficiency = drivetrain.Efficiency
@@ -224,11 +421,34 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
 
         if engine.Rpm < drivetrain.ClutchReleaseRpm then
             state.ClutchHeld = false
+            state.ClutchLaunch = 0
         end
-        engagement = VehicleSimulator.GetClutchEngagement(vehicle, engine.Rpm, state.ClutchHeld)
-        local clutchCapacity = drivetrain.ClutchMaxTorque * engagement
-        local tractionForce = vehicle.TireFriction * VehicleSimulator.GetDrivenAxleLoad(vehicle, state.Acceleration)
+        local pedal = input.ClutchPedal
+        if pedal then
+            engagement = 1 - math.clamp(pedal, 0, 1)
+            state.ClutchLaunch = engagement -- Letting go of the pedal hands over without a jolt
+        else
+            if not state.ClutchHeld then
+                state.ClutchLaunch = VehicleSimulator.StepClutchLaunch(vehicle, state.ClutchLaunch, engine.Rpm, input.Throttle, dt)
+            end
+            engagement = VehicleSimulator.GetClutchEngagement(vehicle, engine.Rpm, state.ClutchHeld, state.ClutchLaunch)
+        end
+        local fade = Drivetrain.GetClutchFadeFactor(drivetrain, state.ClutchTemperature)
+        local clutchCapacity = drivetrain.ClutchMaxTorque * engagement * fade
+
+        -- A sliding tyre turns with the engine (clutch in), so its slip comes from engine speed
+        local tyreFactor = 1
+        if state.TyreSliding then
+            tyreFactor = VehicleSimulator.GetTyreFrictionFactor(vehicle, VehicleSimulator.GetSlipRatio(engineSpeed / ratio * radius, speed))
+        end
+        local drivenLoad = if vehicle.DrivenAxle == "Rear" then rearLoad else frontLoad
+        local tractionForce = vehicle.TireFriction * longitudinalSurface * tyreFactor * drivenLoad
         local tractionCapacity = tractionForce * radius / (ratio * efficiency)
+
+        if not pedal and not state.ClutchHeld then
+            -- Feeding the clutch out, the driver does not dump the flywheel into the tyre
+            clutchCapacity = math.min(clutchCapacity, tractionCapacity * AUTO_CLUTCH_GRIP_MARGIN)
+        end
 
         local capacity = clutchCapacity
         local capacityLimit: VehicleTypes.DriveLimit = "Clutch"
@@ -256,8 +476,20 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
         else
             clutchTorque = math.sign(lockTorque) * capacity
             limit = capacityLimit
+            if capacityLimit == "Clutch" then
+                slipPower = math.abs(clutchTorque * (engineSpeed - inputSpeed))
+            elseif capacityLimit == "Traction" then
+                -- Wheelspin (or a skid on engine braking): the slip is at the tyre, not the clutch,
+                -- so the clutch counts as engaged
+                tyreSliding = true
+                if engagement >= 1 and engine.Rpm >= drivetrain.ClutchReleaseRpm then
+                    state.ClutchHeld = true
+                end
+            end
         end
     end
+    state.ClutchSlipPower = slipPower
+    state.ClutchTemperature = Drivetrain.StepClutchTemperature(drivetrain, state.ClutchTemperature, slipPower, dt)
 
     --ENGINE--
     local engineInput: EngineTypes.EngineInput = {
@@ -270,11 +502,15 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     }
     EngineSimulator.Step(engineConfig, engine, engineInput, dt)
 
+    if tyreSliding then
+        wheelSpeed = engine.AngularVelocity / ratio * radius
+    end
+
     --VEHICLE--
     local driveForce = clutchTorque * ratio * drivetrain.Efficiency / radius
     local acceleration = 0
-    if speed <= STANDSTILL_SPEED and driveForce <= brakeForce + roadLoad then
-        -- Brakes and rolling resistance hold the vehicle; nothing pushes it backwards
+    if not moving and driveForce <= brakeForce + roadLoad + gradeForce then
+        -- Brakes and rolling resistance hold the vehicle; it never rolls backwards (no reverse)
         speed = 0
     else
         acceleration = (driveForce - resistance) / effectiveMass
@@ -292,6 +528,15 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     state.DriveLimit = limit
     state.DriveForce = driveForce
     state.ResistanceForce = resistance
+    state.TyreSliding = tyreSliding
+    state.WheelSpeed = if tyreSliding then wheelSpeed else speed
+    state.SlipRatio = if tyreSliding then VehicleSimulator.GetSlipRatio(wheelSpeed, speed) else 0
+    state.FrontLocked = moving and frontLocked
+    state.RearLocked = moving and rearLocked
+    state.FrontLoad = frontLoad
+    state.RearLoad = rearLoad
+    state.LateralAcceleration = lateralAcceleration
+    state.GripUsage = gripUsage
 end
 
 function VehicleSimulator.Advance(vehicle: VehicleConfiguration, engineConfig: EngineConfiguration, state: VehicleState, input: VehicleInput, elapsed: number): number

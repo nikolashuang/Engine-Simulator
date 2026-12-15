@@ -13,13 +13,17 @@ export type ComponentCategory =
     | "Intake"
     | "Exhaust"
     | "Flywheel"
+    | "Turbo"
 
 export type BlockDefinition = {
     Id: string,
     Name: string,
     Category: "Block",
-    Layout: "Inline",
+    Layout: "Inline" | "V",
     CylinderCount: number,
+    BankAngle: number, -- deg between the banks of a V; 0 for inline
+    CylinderBanks: { number }, -- Bank of each cylinder (1 or 2; inline is all 1)
+    CylinderOffsets: { number }, -- m, each cylinder's position along the crank from cylinder 1
     BoreMin: number, -- m, smallest bore the liners can run (overbore range)
     BoreMax: number, -- m, largest safe bore before the cylinder walls get too thin
     DeckHeight: number, -- m, crank centreline to deck face
@@ -34,8 +38,11 @@ export type CrankshaftDefinition = {
     Name: string,
     Category: "Crankshaft",
     Stroke: number, -- m
+    Arrangement: "Flatplane" | "Crossplane",
+    PinAngles: { number }, -- deg, crank throw of each cylinder; the count must match the block
+    FiringOrder: { number }, -- With the cam phasing it is ground for (see EngineCrank)
     RodJournalDiameter: number, -- m, must match ConnectingRods.BigEndDiameter
-    Inertia: number, -- kg*m^2 about the crank axis, without rods
+    Inertia: number, -- kg*m^2 about the crank axis with counterweights, without rods
     MaxRpm: number, -- Fatigue limit of the crank itself
     Mass: number, -- kg
 }
@@ -101,6 +108,7 @@ export type IntakeDefinition = {
     LossCoefficient: number, -- Total pressure loss coefficient of filter + duct, on duct velocity
     ManifoldVolume: number, -- m^3, plenum + runners
     IdleBypassMaxArea: number, -- m^2
+    TuningGain: number?, -- Extra share of peak VE from tuned runners and a pressurised airbox; nil = none
 }
 
 export type ExhaustDefinition = {
@@ -109,6 +117,7 @@ export type ExhaustDefinition = {
     Category: "Exhaust",
     PipeDiameter: number, -- m
     LossCoefficient: number, -- Total pressure loss coefficient of manifold, pipes and silencers
+    TuningGain: number?, -- Extra share of peak VE from tuned primaries scavenging the cylinder; nil = none
 }
 
 export type FlywheelDefinition = {
@@ -118,6 +127,28 @@ export type FlywheelDefinition = {
     Inertia: number, -- kg*m^2 with clutch
     MaxRpm: number, -- Burst rating
     Mass: number, -- kg
+}
+
+-- Turbocharger with its intercooler and manifold; optional (no turbo = naturally aspirated)
+export type TurboDefinition = {
+    Id: string,
+    Name: string,
+    Category: "Turbo",
+    Interface: string, -- Exhaust flange; must match CylinderHead.Interface
+    CompressorRadius: number, -- m
+    PeakEfficiency: number,
+    PeakFlow: number, -- kg/s corrected
+    ChokeFlow: number, -- kg/s corrected
+    MaxShaftSpeed: number, -- rad/s
+    TurbineEfficiency: number,
+    TurbineArea: number, -- m^2 effective
+    WastegateArea: number, -- m^2 effective
+    RotorInertia: number, -- kg*m^2
+    BearingDrag: number, -- W per (rad/s)^2
+    SpringBoost: number, -- Pa gauge
+    IntercoolerEffectiveness: number,
+    IntercoolerPressureLoss: number, -- Pa per (kg/s)^2
+    Mass: number, -- kg, turbo + intercooler + pipes
 }
 
 export type ComponentDefinition =
@@ -130,6 +161,7 @@ export type ComponentDefinition =
     | IntakeDefinition
     | ExhaustDefinition
     | FlywheelDefinition
+    | TurboDefinition
 
 -- One owned part: what a player has. Condition starts at 1 and is used from Phase 6 (wear).
 export type ComponentInstance = {

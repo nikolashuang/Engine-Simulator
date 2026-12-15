@@ -8,7 +8,22 @@ local Interpolation = require("../../Utilities/Interpolation")
 
 export type Curve = Interpolation.Curve
 
-export type EngineLayout = "Inline" -- Grows with "V", "Flat", ... in later phases
+export type EngineLayout = "Inline" | "V" -- Grows with "Flat", ... later
+
+-- Flatplane: every crank pin in one plane (0/180 deg). Crossplane: pins 90 deg apart.
+export type CrankArrangement = "Flatplane" | "Crossplane"
+
+-- One cylinder's place in the engine, from the block (axis, offset) and the crank (pin)
+export type CylinderPlacement = {
+    AxisAngle: number, -- deg, cylinder axis from vertical seen from the front; banks at +/- BankAngle / 2
+    PinAngle: number, -- deg, crank throw angle of this cylinder's pin
+    Offset: number, -- m along the crank axis from cylinder 1
+}
+
+export type CrankLayout = {
+    Arrangement: CrankArrangement,
+    FiringOrder: { number }, -- Cylinder numbers in firing order, starting with cylinder 1
+}
 
 export type FuelDefinition = {
     Id: string, -- Permanent id, e.g. "PREMIUM_91"
@@ -43,7 +58,8 @@ export type KnockModel = {
     PerOctane: number, -- deg per AKI point above 91
     PerCompressionRatio: number, -- deg removed per CR point above 10
     PerKrpm: number, -- deg per 1000 rpm above 3000 (less time for the end gas to autoignite)
-    PerLowLoad: number, -- deg per unit of load below 1; boost (load above 1) removes advance at the same rate
+    PerLowLoad: number, -- deg per unit of load below 1
+    PerBoost: number, -- deg removed per unit of load above 1 (boost)
     PerRichLambda: number, -- deg per unit of lambda below 1 (fuel cooling)
     PerTenKelvin: number, -- deg removed per 10 K intake temperature above 25 C
     PerMillimetreBore: number, -- deg per mm of bore below 86 mm (shorter flame travel)
@@ -63,6 +79,7 @@ export type EcuConfiguration = {
     KnockControl: boolean, -- Knock sensor retards spark to the knock limit
     OverrunFuelCut: boolean, -- No fuel on a closed throttle above OverrunCutRpm
     OverrunCutRpm: number,
+    BoostTarget: number, -- Pa gauge at full pedal; scales with pedal (no effect without a turbo)
 }
 
 -- The player's tuning choices, turned into maps by EngineEcu.Generate
@@ -72,6 +89,33 @@ export type EcuTune = {
     WotLambda: number, -- Lambda target at full load
     KnockControl: boolean,
     OverrunFuelCut: boolean,
+    BoostTarget: number?, -- Pa gauge; nil = EngineEcu.DEFAULT_TUNE
+}
+
+-- Turbocharger, reduced order. Compressor work per kg = WorkFactor * U^2 (U = tip speed); the
+-- turbine is a nozzle of TurbineArea with the wastegate in parallel. Values come from the part
+-- (estimate) except the wastegate controller gains (calibration).
+export type TurboModel = {
+    Name: string,
+    CompressorRadius: number, -- m, wheel tip radius
+    WorkFactor: number, -- Slip/work factor sigma (estimate, about 0.7)
+    PeakEfficiency: number, -- Compressor isentropic efficiency at PeakFlow
+    PeakFlow: number, -- kg/s corrected air flow at peak efficiency
+    ChokeFlow: number, -- kg/s corrected; efficiency falls to MinEfficiency here
+    MinEfficiency: number,
+    MaxShaftSpeed: number, -- rad/s, overspeed limit
+    TurbineEfficiency: number,
+    TurbineArea: number, -- m^2 effective nozzle area
+    WastegateArea: number, -- m^2 effective, fully open
+    RotorInertia: number, -- kg*m^2
+    BearingDrag: number, -- W per (rad/s)^2
+    SpringBoost: number, -- Pa gauge; the wastegate cannot open below this
+    IntercoolerEffectiveness: number, -- 0 = none, share of (T_compressor - T_ambient) removed
+    IntercoolerPressureLoss: number, -- Pa per (kg/s)^2
+    ExhaustEnergyFraction: number, -- Share of fuel power left in the exhaust gas at the turbine (estimate)
+    MaxExhaustTemperature: number, -- K
+    WastegateGain: number, -- Opening per Pa of overboost (calibration)
+    WastegateIntegralGain: number, -- Opening per Pa*s (calibration)
 }
 
 -- Lumped cooling system: engine metal + coolant, and oil. Capacities and conductances are per litre
@@ -166,6 +210,7 @@ export type ControlModel = {
     IdleBaseBypass: number, -- bypass fraction with zero error
     RevLimitHysteresisRpm: number, -- fuel returns this far below the rev limit
     MinFiringRpm: number, -- below this, combustion cannot sustain itself
+    SyncRevolutions: number, -- crank turns the ECU must see (crank and cam signals) before it fires
 }
 
 -- What an engine is. Treated as immutable once built.
@@ -174,6 +219,9 @@ export type EngineConfiguration = {
     Layout: EngineLayout,
     CylinderCount: number,
     StrokesPerCycle: number, -- Only 4 is supported for now
+    BankAngle: number, -- deg between the banks of a V; 0 for inline
+    Cylinders: { CylinderPlacement }, -- One per cylinder, numbered as in Crank.FiringOrder
+    Crank: CrankLayout,
 
     Bore: number, -- m
     Stroke: number, -- m
@@ -194,6 +242,7 @@ export type EngineConfiguration = {
     Ecu: EcuConfiguration,
     Thermal: ThermalModel,
     Wear: WearModel,
+    ForcedInduction: TurboModel?, -- nil = naturally aspirated
 }
 
 -- What is being asked of the engine at one steady-state point.
@@ -206,6 +255,7 @@ export type OperatingPoint = {
     CombustionEnabled: boolean?, -- False forces fuel cut (ignition off, limiter); nil = enabled
     SparkAdvance: number?, -- deg BTDC commanded; nil = MBT with knock ignored (ideal reference)
     KnockControl: boolean?, -- Retard to the knock limit when SparkAdvance asks for more
+    ExhaustPressure: number?, -- Pa at the exhaust valve; nil = from the exhaust backpressure curve
     IndicatedWorkFactor: number?, -- Worn parts (ring seal, valves); nil = 1
     FrictionFactor: number?, -- Cold oil, worn bearings; nil = 1
 }
@@ -213,6 +263,7 @@ export type OperatingPoint = {
 -- What the engine produced at that point.
 export type PerformanceResult = {
     Rpm: number,
+    ManifoldPressure: number, -- Pa absolute (above ambient = boost)
     AngularVelocity: number, -- rad/s
     MeanPistonSpeed: number, -- m/s
 
@@ -259,6 +310,7 @@ export type EngineState = {
     ManifoldPressure: number, -- Pa absolute
 
     IsRunning: boolean, -- Combustion happened this step
+    CrankSyncAngle: number, -- rad the ECU has seen the crank turn since it last lost sync
     RevLimiterActive: boolean,
     IdleBypassFraction: number, -- 0 to 1
     IdleIntegral: number,
@@ -289,6 +341,13 @@ export type EngineState = {
     HeatRejected: number, -- W, radiator + block, last step
     Condition: EngineCondition,
     Failure: WearPart?, -- The part that broke; the engine will not run until reset
+
+    TurboSpeed: number, -- rad/s
+    BoostPressure: number, -- Pa absolute before the throttle (ambient without a turbo)
+    ChargeTemperature: number, -- K after the compressor and intercooler (ambient without a turbo)
+    ExhaustManifoldPressure: number, -- Pa at the exhaust valve
+    WastegateOpening: number, -- 0 to 1
+    WastegateIntegral: number,
 }
 
 export type ValidationSeverity = "Error" | "Warning" | "Info"
@@ -345,6 +404,7 @@ export type AssemblyParts = {
     Intake: string,
     Exhaust: string,
     Flywheel: string,
+    Turbo: string?, -- nil = naturally aspirated
 }
 
 -- Choices the builder makes that are not parts. Move into ECU settings in Phase 5.
@@ -387,6 +447,18 @@ export type AssemblyDerived = {
     MechanicalLimitedBy: string, -- Part name that sets MechanicalMaxRpm
     CamPeakRpm: number,
     InletMachIndexAtRevLimit: number,
+    FiringIntervals: { number }, -- deg between successive firings, in firing order; sums to 720
+    Balance: EngineBalance,
+}
+
+-- Free shaking after crank counterweights, as multiples of m*r*w^2 (m = reciprocating mass per
+-- cylinder, r = crank radius); secondary terms also carry the rod ratio r/L. See EngineCrank.
+export type EngineBalance = {
+    PrimaryForce: number, -- x m*r*w^2
+    SecondaryForce: number, -- x m*r*w^2*(r/L)
+    PrimaryCouple: number, -- m, x m*r*w^2 gives N*m
+    SecondaryCouple: number, -- m, x m*r*w^2*(r/L) gives N*m
+    InertiaTorque: number, -- x m*r^2*w^2, peak reciprocating inertia torque on the crank
 }
 
 export type AssemblyResult = {

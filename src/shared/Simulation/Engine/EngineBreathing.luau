@@ -42,6 +42,11 @@ export type BreathingInput = {
 
     ExhaustPipeDiameter: number, -- m
     ExhaustLossCoefficient: number,
+
+    -- Wave tuning beyond the baseline (tuned runners in a pressurised airbox, tuned 4-2-1 primaries):
+    -- extra share of peak VE at the tuned speed; nil = untuned
+    IntakeTuningGain: number?,
+    ExhaustTuningGain: number?,
 }
 
 export type BreathingResult = {
@@ -120,12 +125,14 @@ function EngineBreathing.GetLiftFactor(valveLift: number, valveDiameter: number)
 end
 
 -- Log-normal band: VE_cam = base + (peak - base) * exp(-0.5 * (ln(N / Npeak) / width)^2)
+-- Wave tuning raises the peak; it only helps inside the band, where the pressure waves line up
 function EngineBreathing.GetCamVe(input: BreathingInput, rpm: number): number
     if rpm <= 0 then return Defaults.BASE_VE end
 
     local peakRpm = EngineBreathing.GetCamPeakRpm(input.CamDuration, input.IntakeRunnerLength)
     local width = EngineBreathing.GetBandWidth(input.CamDuration, input.CamLobeSeparation)
-    local peakVe = Defaults.PEAK_VE * EngineBreathing.GetLiftFactor(input.ValveLift, input.IntakeValveDiameter)
+    local tuning = 1 + (input.IntakeTuningGain or 0) + (input.ExhaustTuningGain or 0)
+    local peakVe = Defaults.PEAK_VE * EngineBreathing.GetLiftFactor(input.ValveLift, input.IntakeValveDiameter) * tuning
     local distance = math.log(rpm / peakRpm) / width
 
     return Defaults.BASE_VE + (peakVe - Defaults.BASE_VE) * math.exp(-0.5 * distance * distance)

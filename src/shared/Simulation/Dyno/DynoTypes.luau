@@ -9,6 +9,7 @@ export type CurvePoint = {
     Rpm: number,
     Torque: number, -- N*m at the crank (brake)
     Power: number, -- W, from Torque * angular speed
+    ManifoldPressure: number, -- Pa absolute; above ambient = boost
     Lambda: number,
     SparkAdvance: number, -- deg BTDC fired
     KnockRetard: number, -- deg pulled by knock control
@@ -49,6 +50,7 @@ export type DynoRun = {
     TorqueBand: Band, -- Torque at or above BAND_FRACTION of peak
     PowerBand: Band, -- Power at or above BAND_FRACTION of peak
     AveragePowerInBand: number, -- W, mean power across PowerBand (area under the curve / width)
+    PeakBoost: number, -- Pa gauge, highest manifold pressure above ambient (0 for NA)
     HeatToCoolantAtPeakPower: number, -- W the cooling system must remove at peak power (fuel share + friction)
     Warnings: { ReportWarning },
 }

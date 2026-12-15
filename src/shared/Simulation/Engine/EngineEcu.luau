@@ -29,7 +29,11 @@ EngineEcu.DEFAULT_TUNE = {
     WotLambda = 0.88, -- Typical full-load enrichment (estimate)
     KnockControl = true,
     OverrunFuelCut = true,
+    BoostTarget = 50000, -- Pa gauge (0.5 bar); ignored without a turbo
 } :: EcuTune
+
+EngineEcu.MAX_BOOST_TARGET = 200000 -- Pa gauge
+EngineEcu.BOOSTED_CHARGE_RISE = 25 -- K of charge temperature the calibrator expects per unit of load above 1, intercooled (estimate)
 
 EngineEcu.LOAD_AXIS = { 0.2, 0.4, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0 }
 EngineEcu.RPM_STEP = 500
@@ -75,7 +79,8 @@ function EngineEcu.Generate(config: EngineConfiguration, tune: EcuTune, maxRpm: 
         sparkValues[loadIndex] = {}
         for rpmIndex, cellRpm in rpmAxis do
             local mbt = EngineKnock.GetMbtAdvance(config, cellRpm, load)
-            local knockLimit = EngineKnock.GetKnockLimitAdvance(config, cellRpm, load, lambda, EngineEcu.REFERENCE_INTAKE_TEMPERATURE)
+            local chargeTemperature = EngineEcu.REFERENCE_INTAKE_TEMPERATURE + EngineEcu.BOOSTED_CHARGE_RISE * math.max(load - 1, 0)
+            local knockLimit = EngineKnock.GetKnockLimitAdvance(config, cellRpm, load, lambda, chargeTemperature)
             lambdaValues[loadIndex][rpmIndex] = lambda
             sparkValues[loadIndex][rpmIndex] = math.min(mbt, knockLimit - EngineEcu.KNOCK_MARGIN) + tune.SparkOffset
         end
@@ -87,6 +92,7 @@ function EngineEcu.Generate(config: EngineConfiguration, tune: EcuTune, maxRpm: 
         KnockControl = tune.KnockControl,
         OverrunFuelCut = tune.OverrunFuelCut,
         OverrunCutRpm = config.Limits.IdleRpm + EngineEcu.OVERRUN_CUT_ABOVE_IDLE,
+        BoostTarget = math.clamp(tune.BoostTarget or (EngineEcu.DEFAULT_TUNE.BoostTarget :: number), 0, EngineEcu.MAX_BOOST_TARGET),
     }
 end
 

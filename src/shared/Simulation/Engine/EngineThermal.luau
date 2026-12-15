@@ -110,7 +110,6 @@ function EngineThermal.Step(config: EngineConfiguration, state: EngineState, fue
 
     state.CoolantTemperature = coolant + (heatIn + oilToCoolant - rejected) / (thermal.HeatCapacityPerLitre * litres) * dt
     state.OilTemperature = oil + (frictionToOil - oilToCoolant) / (thermal.OilHeatCapacityPerLitre * litres) * dt
-    state.IntakeTemperature = EngineThermal.GetIntakeTemperature(thermal, ambient, state.CoolantTemperature)
     state.ThermostatOpening = opening
     state.HeatToCoolant = heatIn + frictionToOil
     state.HeatRejected = rejected

@@ -162,6 +162,37 @@ Head interface vs block, bore range, valve-to-bore clearance, stroke vs block, r
 
 Preset results are generated in [PresetBuilds.md](PresetBuilds.md). The stock build has the reference geometry (1998 cc, CR 10.5) but its own derived VE, so it makes 170.6 N·m and 132.1 hp against the reference's 173.6 N·m and 138.0 hp. It was not tuned to match.
 
+## Layouts, cranks and firing (liter bikes)
+
+`Layout` is `"Inline"` or `"V"` with `BankAngle` (deg between banks, 0 inline). Each cylinder has a `CylinderPlacement`: its axis angle (banks lean ±BankAngle/2 from vertical, from the block), its crank pin angle (from the crank) and its offset along the crank (from the block). `Crank = { Arrangement, FiringOrder }`, where `Arrangement` is `"Flatplane"` or `"Crossplane"`. `EngineCrank` works out the following from that geometry alone. None of it changes cycle-averaged torque, so no crank adds power.
+
+```
+TDC of cylinder i      a_i = AxisAngle_i − PinAngle_i          (and a_i + 360°)
+Firing                 each cylinder fires at a_i or a_i + 360°; for a firing order, the cam phasing
+                       that keeps the order inside one 720° cycle with the smallest largest gap
+Reciprocating force    F = m·r·ω²·(cos t + λ·cos 2t)  along the cylinder axis, t = angle past TDC, λ = r/L
+Free force, order k    vector sum, split into parts turning with (e^{ikφ}) and against (e^{−ikφ}) the crank;
+                       counterweights cancel only the primary part turning with the crank
+Free couples           the same, weighted by each cylinder's offset from the middle of the row
+Inertia torque         T = m·r²·ω²·(λ/4·sin t − ½·sin 2t − 3λ/4·sin 3t)   per cylinder, summed
+```
+
+Checked by hand in tests: a flat-plane four fires every 180° and has a secondary force of 4·m·r·ω²·λ with no couples; a crossplane four fires 270-180-90-180, has no free forces but a primary rocking couple, and cancels the reciprocating inertia torque that a flat-plane four adds up (2·m·r²·ω²). A 90° V-twin fires 270-450 with no free primary force. A 90° V4 with a 70° split-pin crank comes out at the published 90-200-90-340 pattern of such engines. A 90° V4 on a 180° two-pin crank fires 90-180-270-180, the same intervals as the crossplane four.
+
+The liter-bike parts are fictional estimates. One 998 cc crankcase (77 × 53.6 mm, 102 mm rods, CR 13.0) takes either a flat-plane crank (0.009 kg·m², 15,000 rpm) or a crossplane crank (0.0125 kg·m², 14,500 rpm; heavier counterweights cancel the rotating half of its rocking couple). With every other part shared, the two dyno identically (106.4 N·m; 198 hp at the I4's 14,000 limit, 197 hp at the CP4's 13,800) and the crossplane revs more slowly. The 998 cc 90° V4 (81 × 48.4 mm, CR 13.15) makes 107.9 N·m and 208 hp at its 14,500 limit, from its larger bore and valves.
+
+Nikolas asked for about 200 hp (2026-12-15). The first build made 135 to 150 hp, so the parts gained what real superbikes have and the car-derived parts did not; nothing was added to the model itself except the optional tuning gain:
+- Wave tuning (`Intake.TuningGain`, `Exhaust.TuningGain`, estimates): resonant ram-air airbox with variable stacks +10%, tuned 4-2-1 primaries +8% (V4 +7%) of peak VE, only inside the cam band. Peak VE becomes about 1.07, against 0.93 untuned. Car and 600 parts have no gain.
+- Friction: pistons `FrictionFactor` 0.65 (short skirts, low-tension rings, coatings) and cams 0.85 / 0.9 (coated finger followers, no belt-driven accessories). FMEP at 14,000 rpm is about 2.2 bar instead of 3.6.
+- Heads: `ChamberEfficiency` 1.03 (compact chamber, less time to lose heat at high rpm), 32 mm (I4) and 34 mm (V4) intake valves, a 90 mm ram-air duct with loss coefficient 1.5.
+The 600 keeps its original parts (95 hp), so it is now the one with the known calibration gap.
+
+What the crank does not do yet: firing pulses are faster than the 1/240 s step (2.5 ms apart at 12,000 rpm on a four), so firing intervals, free shaking and inertia torque are reported (the bench shows them) and given to the sound, but they do not change tyre grip, vibration wear or mechanical stress.
+
+## Starting: ECU crank sync
+
+The ECU fires nothing until the crank has turned `Control.SyncRevolutions` times since it last stood still (2, estimate: the worst case to see the crank wheel's missing tooth and the cam phase sensor, one 720° cycle). `EngineState.CrankSyncAngle` counts the angle; it resets only when the crank stops, because `IgnitionOn` also serves as spark cut (launch control). At 250 to 450 rpm cranking this adds about half a second: the stock car now first fires at about 0.54 s and the bikes at about 0.35 to 0.38 s (before: 0.10 s and 0.02 s). `EngineSimulator.SetRunning(config, state, rpm)` puts an engine at speed already in sync, for tests and dyno rigs. Drag races hold the starter for 1.0 s (was 0.6 s), and the drag driver no longer upshifts while the driven tyre is sliding: at 200 hp the superbike spins its tyre in 1st, and shifting on wheelspin rpm put it in 5th at 80 km/h (11.7 s quarter mile, slower than the 600). Holding the gear gives about 10.15 s.
+
 ## Supersport 600 (motorcycle engine)
 
 Fictional 599 cc inline-four built from its own parts family: 66 × 43.8 mm, 88 mm rods (rod/stroke 2.0), CR 13.1, 16 valves with 27 mm intake valves, a 245/108 cam, four 40 mm throttle bodies (treated as one 80 mm throttle of the same area), 0.16 m runners, 4-2-1 exhaust, rev limit 15,500 and mechanical max 16,500 (crank). All part values are estimates. Results are in [PresetBuilds.md](PresetBuilds.md): 54 N·m at 8000 RPM and 98 hp at the 15,500 RPM limit. That is below what current 600 cc supersport engines are generally quoted at, so it is a calibration gap rather than a target. The likely causes are the friction correlation (fitted on car engines, so about 3.2 bar FMEP at 15,500 RPM) and the breathing band being too wide. The model was not tuned to close the gap.
@@ -173,19 +204,82 @@ Intake runner length: `N_peak = 4800·exp((duration − 220)/70)·(0.40/L_runner
 `VehicleSimulator.Step(vehicle, engine, state, input, dt)` runs the engine, clutch, gearbox and a point-mass vehicle at the same 1/240 s fixed step.
 
 - Overall ratio `G = gear ratio × final drive`. Road speed at engine speed: `v = ω_e / G · r`.
-- Vehicle: `m_eff·dv/dt = T_c·G·η/r − ½ρC_dA·v² − C_rr·m·g − F_brake`, with `m_eff = m + I_wheels/r²`, ρ = 1.184 kg/m³. No reverse motion.
+- Vehicle: `m_eff·dv/dt = T_c·G·η/r − ½ρC_dA·(v + v_wind)² − C_rr·m·g·cosθ − m·g·sinθ − F_brake`, with `m_eff = m + I_wheels/r²`, ρ = 1.184 kg/m³. No reverse motion.
 - Clutch: each step it carries the lock torque that makes engine and gearbox-input speeds equal at the end of the step,
   `T* = ((ω_e − ω_in)/dt + T_e/I_e + T_r/I_v) / (1/I_e + η/I_v)`, with `I_v = m_eff·r²/G²` and `T_r` the road load reflected to the gearbox input. If |T*| is above the capacity, the clutch slips at the capacity.
 - Capacity is the smallest of three limits:
   - clutch: `ClutchMaxTorque × engagement`;
-  - tyre grip: `μ·N_driven·r/(G·η)`, where `N_rear = m·g·f_rear + m·a·h/L` (longitudinal weight transfer);
+  - tyre grip: `μ·f(κ)·N_driven·r/(G·η)`, where `N_rear = m·g·cosθ·f_rear + m·(a + g·sinθ)·h/L − ½ρv²·C_LA_rear` (weight transfer, grade, aero lift; Phase 9);
   - for motorcycles, the wheelie limit `a ≤ g·(1 − f_rear)·L/h`, which stands in for the rider holding the front down.
-- Wheelspin is shown as slip at the grip limit. There is no separate spinning-wheel state and no tyre slip curve.
-- Automatic clutch: it bites between `ClutchEngageStartRpm` and `ClutchEngageFullRpm`, which sets the launch RPM. Once locked it stays in until the engine falls below `ClutchReleaseRpm`, so braking to a stop never stalls the engine.
+- Tyre slip (Phase 9): slip ratio `κ = (v_wheel − v)/max(|v_wheel|, |v|, 0.5 m/s)`, bounded to ±1. Friction is the full μ up to `TireSlipPeak` (car 0.10, bike 0.12) and falls linearly to `TireSlidingFactor`·μ (0.75) at κ = 1 (estimates). The tyre is a stick-slip coupling: while the drive torque is under peak grip it rolls (slip below the peak is not resolved). Once it breaks away it turns with the engine (clutch in), so the wheel speed is `ω_e/G·r`, and its grip follows f(κ) until the drive torque falls back under it. That is wheelspin on a launch, or a skid on an over-revving downshift.
+- Road (Phase 9): `VehicleInput.Road` = {Grade (rise/run), HeadWind (m/s), SurfaceFriction (multiplier, about 0.7 wet)}. The vehicle never rolls backwards; on a downhill it rolls forward unless braked.
+- Automatic clutch: it starts to bite at `ClutchEngageStartRpm`, then comes fully in over `AUTO_CLUTCH_ENGAGE_TIME` (0.6 s, estimate) like a driver feeding the pedal out (or by `ClutchEngageFullRpm` if the engine gets there first). While it comes out it carries at most `AUTO_CLUTCH_GRIP_MARGIN` (0.95, estimate) of the tyre's grip, so it never dumps the flywheel into the tyre, and it eases back out if the engine falls below `AUTO_CLUTCH_STALL_GUARD` x `ClutchReleaseRpm` (1.2, estimate). The engine is pulled down to road speed and locks within about 1.5 s (about 2 s in the hatchback, which is grip-limited in 1st), then climbs with road speed. Once locked it stays in until the engine falls below `ClutchReleaseRpm`, so braking to a stop never stalls the engine.
 - Shifting (E up, Q down): drive is interrupted for `ShiftTime` (car 0.30 s, bike 0.08 s); upshifts cut combustion. Downshifts are rev-matched (`RevMatchDownshifts`: heel-and-toe in the car, auto-blip on the bike): the throttle is blipped (full until the last 10% of the gap) and the clutch stays out until the engine is within 2% of the new gear's speed, up to `RevMatchMaxTime` (car 0.6 s, bike 0.35 s, estimates). The blip stops at the limiter, so a downshift whose gear speed is above the limiter (money shift) is finished by clutch drag through the tyre and over-revs the engine; if the tyre cannot carry that torque it slides until the engine catches up (bench shows "Wheel skid"). Full brakes on the bike (1.1 g) leave the rear tyre almost unloaded, so downshifts then skid.
-- Brakes: `F_brake = brake × μ·m·g`.
-- Test vehicles (fictional estimates): a 1250 kg front-drive hatchback and a 265 kg (with rider) supersport bike. Their figures are in [VehicleRuns.md](VehicleRuns.md). The Stock 2.0 hatchback does 0-100 km/h in 9.2 s. The Supersport 600 bike does it in 4.2 s, with a 12.0 s quarter mile.
-- Limitations: no clutch pedal (automatic only), no tyre slip curve or wheel state, no gradients or wind, no aerodynamic lift or downforce, and no rider or driver model beyond the wheelie cap. Shift strategy is the player's (the docs script shifts 200 RPM below the limiter).
+- Brakes (Phase 9): demand `brake × MaxForce` (car 16 kN, bike 3.4 kN, about 1.3 g, estimates) split by `FrontFraction` (car 0.70, bike 0.75). Each axle gives at most `μ·N_axle`, with the axle loads from the previous step's deceleration. Above that it locks and slides at `TireSlidingFactor·μ·N_axle`, unless ABS holds it at peak. From 100 km/h the hatchback stops in 39.7 m with ABS (ideal v²/2μg = 39.3 m), 52.5 m with locked wheels and 56 m wet. A locked driven wheel does not stall the engine through the clutch (not modelled).
+- Run recorder (`RunRecorder`): samples time, distance, speed, rpm, gear, manifold pressure and slip at an interval. Timing values (time at distance, speed at distance, time at speed) are interpolated linearly between samples.
+- Test vehicles (fictional estimates): a 1250 kg front-drive hatchback and a 265 kg (with rider) supersport bike. Their figures are in [VehicleRuns.md](VehicleRuns.md). The Stock 2.0 hatchback does 0-100 km/h in 9.6 s. The Supersport 600 bike does it in 4.3 s, with a 12.1 s quarter mile. Adding the slip curve slowed the car launches by 0.1-0.4 s, because launch wheelspin now slides at lower friction.
+- Limitations: single driven-tyre slip state (no separate front/rear wheel speeds, no tyre temperature or load sensitivity), no stoppie limit on the bike, no rollback, and no rider or driver model beyond the wheelie cap. Shift strategy is the player's (the docs script shifts 200 RPM below the limiter).
+
+## Clutch pedal, clutch heat and gearing (Phase 8)
+
+- Pedal: with `VehicleInput.ClutchPedal` set, engagement is `1 − pedal`; the automatic engagement is used only when it is nil. Dumping the pedal at idle in 2nd stalls the stock engine. In 1st the 300 N·m clutch drags it down to about 190 rpm, and the idle controller then crawls the car away; the minimum firing speed (150 rpm, estimate) is set for cranking, so this crawl is a known optimism.
+- Clutch heat: slip power `P = |T_c·(ω_e − ω_in)|` while the clutch is the limit; `C·dT/dt = P − h·(T − 25 °C)`. Car: C = 1400 J/K, h = 10 W/K, fade 250→400 °C. Bike (wet): C = 800 J/K, h = 30 W/K, fade 180→300 °C. Capacity is multiplied by the fade factor, which falls linearly to 0.6. All values are estimates.
+- A stock automatic launch in the hatchback puts about 4.4 kJ into the clutch (about 3 K). A clutch driven into the fade range takes minutes to recover (time constant C/h: car 140 s, bike 27 s).
+- Gearing: overall ratio `G = gear × final drive`; at a given rpm, road speed `v = ω/G·r`; after an upshift at rpm₁, the engine is at `rpm₁·r₂/r₁`. The bench shows each gear's speed at the limiter.
+- Options (estimates): car stock 6-speed, close-ratio 6-speed and long 5-speed, with final drives 3.55 to 4.77. Bike stock and race close-ratio 6-speed, with sprockets 17/43 to 15/46 behind a 1.95 primary. With the stock engine, a 4.77 final drive beats the 4.10 to 100 km/h and loses top-gear speed.
+
+## Drag racing (Phase 10)
+
+`DragRace.Run(entrants)` simulates each lane with `VehicleSimulator` at 1/240 s.
+
+- Before green: start, 3 s idle, pedal in, 1st gear, then 2.5 s on launch control. Launch control is a spark cut above the launch rpm, with full throttle, so a turbo builds what boost it can with no load.
+- At green: the pedal comes out linearly over 0.2 s, full throttle, upshift when the rpm reaches the shift rpm (`GetAutoShiftDirection`).
+- Launch rpm is clamped to [idle + 300, limit − 100] and shift rpm to [launch, limit].
+- Timing: the vehicle leaves the stage beam after 11.5 in (0.292 m) of rollout, and ET is measured from there. The win is decided by time from green to the finish line. Every crossing is interpolated between 1/240 s steps.
+- A lane is DNF if the build cannot be assembled, the gearing is invalid, the engine fails, it stalls, or it runs out of time (40 s).
+- Default entrants launch at 60% of the rev limit and shift 200 rpm below it. Quarter-mile ETs:
+
+  | Build | ET | Trap | 60 ft | Wheelspin |
+  | --- | --- | --- | --- | --- |
+  | Stock hatchback | 16.55 s | 137 km/h | 2.66 s | 3.6 s |
+  | Turbo hatchback | 15.53 s | 154 km/h | 2.97 s | 4.0 s |
+  | Supersport bike | 11.60 s | 198 km/h | 2.07 s | 3.4 s |
+
+  The front-drive car spins its tyres through most of 1st at the default launch rpm, so launch rpm is a real tuning choice.
+
+## Vehicle construction (Phase 11)
+
+`VehicleBuild.Build(vehicleAssembly, engineAssembly)` turns a chassis, tyres, suspension, aero kit, gearset and final drive into a `VehicleConfiguration`. All part numbers are fictional estimates in `Vehicle/VehiclePartConfig`.
+
+- Engine mass = block + crank + head + flywheel + cylinders × (piston + rod) + turbo, from the engine catalogue, plus the chassis ancillary mass (estimate: 45 kg car, 12 kg bike). Stock car engine 126 kg, bike engine 47 kg.
+- Total mass = chassis + engine (with ancillaries) + driver + tyres + suspension + aero.
+- Static rear fraction = Σ(mᵢ · rᵢ) / Σmᵢ over chassis, engine, driver, tyres, suspension and aero positions (estimates). Suspension changes CG height (lowered −0.03 m, drag +0.02 m), which scales weight transfer `ΔF = m·a·h/L`.
+- Tyres set μ, slip peak, sliding factor and rolling resistance. Aero adds front/rear lift area (negative = downforce) and drag area.
+- Fit checks: unknown or wrong-category part, part for the other vehicle kind, engine head interface not in the chassis mounts, engine heavier than the chassis limit, unknown or invalid gearing (CannotAssemble). Rear downforce on a front-drive car is PoorPerformance; a raised drag setup on a front-drive car is an informational note.
+
+| Build (Stock engine unless noted) | Mass | Rear share |
+| --- | --- | --- |
+| Hatchback | 1201 kg | 0.403 |
+| Coupe (rear drive) | 1189 kg | 0.496 |
+| Supersport + Bike engine | 257 kg | 0.508 |
+
+## Motorsport (Phase 13)
+
+Circuits are a centreline of straights and arcs. Each step the vehicle gets the radius under it.
+
+- Lateral demand F_y = m v² / R. Grip usage u = F_y / (μ · surface · (N_front + N_rear)); axle loads include aero lift, so downforce adds grip at speed.
+- Friction circle: drive and brake grip are scaled by sqrt(1 − u²). Past u = 1 the tyres scrub speed with 0.3 × (F_y − grip) (estimate).
+- Corner limit v_c = sqrt(μ m g / (m/R + μ · ½ρ · (LiftAreaFront + LiftAreaRear))) (lift areas negative = downforce).
+- Driver (calibration/estimates): 97% of v_c in corners, braking planned at 80% of μg, 0.25 s lookahead, throttle 0.5 and brake 0.35 per m/s of speed error, downshift below 60% of the shift rpm.
+- Roll race: hold the roll speed 3 s, green gear = lowest with rpm < shift − 500. Top speed: settled when < 0.05 m/s gained in 5 s.
+
+Measured (default entrants, dry):
+
+| Build | Club circuit best lap (2 laps) | Roll 60 mph, 1/2 mile | Top speed (limit) |
+| --- | --- | --- | --- |
+| Stock hatchback | 84.2 s | 20.55 s | 206 km/h (drag, 5th) |
+| Turbo coupe | 77.5 s | 18.70 s | 239 km/h (drag, 6th) |
+| Supersport bike | 68.7 s | 15.50 s | 251 km/h (drag, 5th) |
 
 ## ECU, spark and knock (Phase 5)
 
@@ -226,6 +320,20 @@ Wear (condition 1 = new, 0 = failed), loss per second:
 
 Examples: 8° of knock holes a Track piston in about 29 s, and 4° in about 110 s. At 40% over mechanical max the valvetrain or a rod lets go in a few seconds. Worn parts cost indicated work (rings up to 20%, gasket and valves up to 10% each). Worn bearings add up to 100% friction.
 
+## Turbocharger (Phase 7)
+
+One shaft, speed ω, inertia J (all part values are estimates, see `ComponentConfig` TURBO_*):
+
+- Compressor: work per kg = σ·U² with U = ω·r and σ = 0.7. Pressure ratio is `PR = (1 + η_c·σ·U²/(c_p·T1))^(γ/(γ−1))` and outlet temperature is `T2 = T1·(1 + (PR^((γ−1)/γ) − 1)/η_c)`. η_c falls quadratically from its peak at PeakFlow to a 0.55 floor at ChokeFlow (corrected flow). There is no surge line.
+- Intercooler: `T_charge = T2 − ε·(T2 − T_amb)`, pressure loss k·ṁ².
+- Exhaust temperature at the turbine: `T3 = T_charge + 0.38·P_fuel/(ṁ_exh·1150)`, capped at 950 °C.
+- Turbine: p3 solves the nozzle equation for the exhaust flow through TurbineArea plus the open share of WastegateArea. Turbine power is `η_t·ṁ_turbine·c_p,e·T3·(1 − (p4/p3)^((γ_e−1)/γ_e))`, with γ_e = 1.33 and c_p,e = 1150. p4 is the exhaust system backpressure after the turbine.
+- Shaft: `d(½Jω²)/dt = P_turbine − P_compressor − b·ω²`, capped at MaxShaftSpeed.
+- The engine sees boost pressure upstream of the throttle and p3 as its exhaust pressure, which sets pumping work and residuals.
+- Wastegate: PI on boost (gain 2e-5 /Pa, integral 1.5e-4 /(Pa·s), calibration). Target = ambient + max(BoostTarget × pedal, spring).
+
+Results (Turbo 2.0 preset: CR 9.4 low-compression pistons, small turbo, 0.5 bar): 237 N·m at 3500 rpm and 186 hp at 6500, against 168 N·m for the same engine NA. A tip-in at 4000 rpm overshoots to +0.59 bar and settles in about 1 s. At 1.2 bar the small turbo reaches target by 3500 rpm and fades at the top (hot charge, 2.7 bar before the turbine, near max shaft speed). The large turbo only makes full boost from about 5000 rpm but makes more peak power (274 vs 240 hp at 6500).
+
 ## Reference engine values
 
 Fictional, not modelled on any real engine. Values marked estimate or calibration are assumptions.
@@ -257,6 +365,7 @@ Fictional, not modelled on any real engine. Values marked estimate or calibratio
 | Starter | 40 N·m stall, 400 RPM no-load (at the crank) | Estimates |
 | Idle PI gains, base bypass | Kp 0.0005 /RPM, Ki 0.001 /(RPM·s), 0.25 | Calibration |
 | Limiter hysteresis, min firing RPM | 100 RPM, 150 RPM | Calibration / estimate |
+| ECU sync before first firing | 2 crank revolutions | Estimate |
 
 ## Results
 
@@ -276,21 +385,24 @@ Things that look off and deserve calibration attention:
 
 ## Limitations
 
-- Combustion torque is cycle-averaged. Individual firing pulses, torsional vibration and crank-angle-resolved torque are not modelled; `CrankAngle` is tracked for future animation and sound only.
+- Combustion torque is cycle-averaged. Individual firing pulses, torsional vibration and crank-angle-resolved torque are not modelled; `CrankAngle` is tracked for future animation and sound only. Firing intervals, free shaking and inertia torque are worked out from the crank but do not yet affect traction, wear or stress.
+- Only inline and V layouts; no flat (boxer) engines, no balance shafts as parts, no partial counterweighting.
 - No manifold or intake wave dynamics beyond plenum filling. Throttle response is instant at the pedal.
 - Idle manifold pressure (about 20 kPa) and overrun vacuum (about 6 kPa) are deeper than in typical real engines (about 30 and 20 kPa). Low-load combustion losses beyond residual dilution (slower burn, cycle-to-cycle variation) and real throttle leakage are not modelled.
 - The steady-state dyno assumes no throttle restriction. The dynamic model at WOT sits about 1.5% below ambient at 7000 RPM, so it makes slightly less torque than the dyno table.
 - For the reference engine, VE is an input curve. Assembled engines derive VE from cam, valves and intake loss with a semi-empirical model; there are no intake runner or exhaust wave tuning effects, and cam timing is a single duration and lobe separation (no separate intake/exhaust events or variable timing).
 - Parts are discrete: bore and stroke come from the catalogue, not free machining values.
-- Part mass is recorded but not used until the vehicle phases. Component condition and wear are not used until Phase 6.
+- Part mass sets vehicle mass and weight distribution (Phase 11), but not engine inertia beyond the rotating parts; suspension is only a CG height change (no springs, dampers or pitch dynamics). Component condition and wear are not used until Phase 6.
 - Throttle is represented only as manifold pressure. There is no throttle-body flow model.
 - Knock is a linear knock-limit model, not an end-gas chemistry model; it has no cycle-to-cycle spread, so an engine either is past the limit or is not.
 - ECU maps are generated, not hand-editable cell by cell; the tune moves the whole spark map and the full-load lambda.
 - Thermal state is two lumps (no separate head/block, no coolant boiling or loss, no exhaust gas temperature); ambient is fixed at 25 °C.
+- Turbo: no compressor map, surge, turbine map or heat soak of the turbo; exhaust temperature from a fixed energy share; boost does not yet raise piston/rod stress (wear only from knock, rpm and heat).
 - Wear is deterministic and only from abuse; no normal service wear, no random failures.
 - Friction is one correlation on mean piston speed, not per component.
+- Cornering is a point mass on a friction circle: no yaw, slip angles, lateral load transfer or motorcycle lean; lanes do not interact; endurance has no fuel tank or pit stops.
 - Not validated against measured dyno data.
 
 ## Tests
 
-`lune run tests/run` runs 187 tests across Units, Interpolation, Geometry, Validation, Performance, Dyno, Intake, Dynamics, Components, Breathing, Assembly, Vehicle, DynoRoom, Ecu and Thermal. Thermal (Phase 6) tests cover warm and cold starts, thermostat and airflow, cold friction, warm-up, cooling toward ambient, charge heating, holding temperature at top speed vs overheating on a stand into a blown gasket, no wear in normal running, every wear cause, worn-part effects, knock holing a piston, over-rev breaking the valvetrain or a rod, a seized engine that cannot be cranked, and the dyno's heat figure. Ecu (Phase 5) tests cover the bilinear table, MBT trends, the cost of firing away from MBT, every knock-limit driver, knock control vs knock, the generated maps, boost enrichment, fuel grade vs compression, tune issues and refusals, tune surviving part swaps, overrun fuel cut and recovery to idle, and tune sanitizing in dyno requests. DynoRoom (Phase 4) tests cover request sanitizing (extra fields dropped, every malformed shape refused with a reason), interpolated band edges, average power as area over width, warning merging and ordering, that a server run equals a direct sweep and power equals torque x angular speed, rate limiting and history cap, cannot-assemble runs and A/B comparison. Vehicle tests cover the bike engine build, runner tuning, gear ratios and road speed, shifting, combustion cut during shifts, no creep or stall at idle in gear, launch slip then lock, grip and wheelie limits, weight transfer, engine braking, braking to a stop, drag-limited top speed and frame-rate independence. Phase 3 tests cover registry integrity and immutability, every cannot-assemble case, hand-calculated compression ratio and rod-load limits, outcome grading, part replacement without mutation, the trade-offs (light flywheel revs faster with the same peak power, race cam trades low end for top end, stroker adds displacement and torque, freer exhaust lowers pumping loss and adds power), and that every preset starts and idles at its target. Phase 2 tests cover torque/inertia acceleration, inertia effects, load, starting, cranking without ignition, shutdown, stall under load, idle control under load, the rev limiter, drivetrain over-rev, engine braking, time-step convergence, frame-rate independence, determinism and finiteness through a full drive cycle.
+`lune run tests/run` runs 296 tests across Units, Interpolation, Geometry, Validation, Performance, Dyno, Intake, Dynamics, Components, Breathing, Assembly, Vehicle, DynoRoom, Ecu, Thermal, Turbo, Drivetrain, Longitudinal, Race, VehicleBuild, Profile, Motorsport and Crank. Crank tests cover the liter bikes making about 200 hp, wave tuning only inside the cam band, firing intervals (flat-plane, crossplane, V-twin, split-pin V4), refused firing orders, free forces and couples by hand, inertia torque, the three liter presets, identical power from either I4 crank with the crossplane revving slower, crank fit refusals, layout validation, the two-revolution ECU sync on starting and that a spark cut keeps sync, and liter engines fitting only the superbike frame. Motorsport (Phase 13) tests cover track closure and positions by hand, the corner speed formula with and without downforce, the friction circle and over-limit scrub, the driver's plan against the corner limits and braking, lap times adding up, the flying lap, the club-circuit order, determinism, tyre grip vs lap time, a wet track, refused tracks and laps, endurance fuel scaling and unworn engines, DNF ordering by distance, roll-race gear choice and winner, top speed being drag-limited and lowered by a wing, team points, and request checks and rate limits. Profile (Phase 12) tests cover the sandbox and starter inventories, a new profile, a storage round trip, dropping malformed stored data, refusing newer data, ownership and slot checks on saving, active slots following deletes, entrants built only from saved data (as copies), the race record, request dispatch and rate limiting, challenges (self, duplicates, expiry, rate limit, cap, decline, leaving) and the recent-race list. VehicleBuild (Phase 11) tests cover preset masses and weight distribution, engine mass from parts, every fit refusal, cross-kind engines, part swaps without mutation, suspension and aero effects on axle load, rear-wing flagging on a front-drive car, and rear drive with drag tyres putting turbo power down better. Race (Phase 10) tests cover an ordered timing slip and rollout, determinism and lane independence, the winner and margin, ties, cannot-assemble and invalid-gearing DNFs, timeouts, launch/shift clamping, launch rpm vs wheelspin, short-shifting, telemetry spacing, request round-trip and refusals, and rate limiting. Longitudinal (Phase 9) tests cover slip ratio, the slip curve, launch wheelspin that hooks up again, wet launches, axle loads (transfer, lift, grade), coast-down drag and head wind by hand, grades, ABS vs locked vs wet stopping distances, brake balance, the bike's braking, and the run recorder. Drivetrain (Phase 8) tests cover that every offered gearing validates, validation errors and warnings, gearing copies, the gear chart, final drive trade-off, the auto-upshift rule, pedal pressed, a stalling pedal dump, easing the pedal out and handing back to the automatic clutch, clutch fade, the clutch heat lump's steady state and cool-down, launch heating, and a faded clutch carrying less torque. Turbo (Phase 7) tests cover compressor and turbine relations, the efficiency island, charge heating and intercooling, wastegate effect on turbine inlet pressure, idle with a turbo, spool then wastegate hold, boost target and spring floor, small vs large turbo trade-off, boosted dyno sweeps, fit rules and request sanitizing. Thermal (Phase 6) tests cover warm and cold starts, thermostat and airflow, cold friction, warm-up, cooling toward ambient, charge heating, holding temperature at top speed vs overheating on a stand into a blown gasket, no wear in normal running, every wear cause, worn-part effects, knock holing a piston, over-rev breaking the valvetrain or a rod, a seized engine that cannot be cranked, and the dyno's heat figure. Ecu (Phase 5) tests cover the bilinear table, MBT trends, the cost of firing away from MBT, every knock-limit driver, knock control vs knock, the generated maps, boost enrichment, fuel grade vs compression, tune issues and refusals, tune surviving part swaps, overrun fuel cut and recovery to idle, and tune sanitizing in dyno requests. DynoRoom (Phase 4) tests cover request sanitizing (extra fields dropped, every malformed shape refused with a reason), interpolated band edges, average power as area over width, warning merging and ordering, that a server run equals a direct sweep and power equals torque x angular speed, rate limiting and history cap, cannot-assemble runs and A/B comparison. Vehicle tests cover the bike engine build, runner tuning, gear ratios and road speed, shifting, combustion cut during shifts, no creep or stall at idle in gear, launch slip then lock, pulling away locks soon and the RPM then climbs with road speed (bike and hatchback, part and full throttle), no part-throttle wheelspin from the automatic clutch, the automatic gearbox shifting up through the gears without hitting the limiter and back down to 1st when braking, short-shifting at light throttle, the Manual gearbox needing the pedal to shift and stalling with the pedal up, grip and wheelie limits, weight transfer, engine braking, braking to a stop, drag-limited top speed and frame-rate independence. Phase 3 tests cover registry integrity and immutability, every cannot-assemble case, hand-calculated compression ratio and rod-load limits, outcome grading, part replacement without mutation, the trade-offs (light flywheel revs faster with the same peak power, race cam trades low end for top end, stroker adds displacement and torque, freer exhaust lowers pumping loss and adds power), and that every preset starts and idles at its target. Phase 2 tests cover torque/inertia acceleration, inertia effects, load, starting, cranking without ignition, shutdown, stall under load, idle control under load, the rev limiter, drivetrain over-rev, engine braking, time-step convergence, frame-rate independence, determinism and finiteness through a full drive cycle.

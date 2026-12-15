@@ -20,6 +20,15 @@ local suites: { TestRunner.SuiteEntry } = {
     { Name = "DynoRoom", Suite = require("./DynoRoomTests") },
     { Name = "Ecu", Suite = require("./EcuTests") },
     { Name = "Thermal", Suite = require("./ThermalTests") },
+    { Name = "Turbo", Suite = require("./TurboTests") },
+    { Name = "Drivetrain", Suite = require("./DrivetrainTests") },
+    { Name = "Longitudinal", Suite = require("./LongitudinalTests") },
+    { Name = "Race", Suite = require("./RaceTests") },
+    { Name = "VehicleBuild", Suite = require("./VehicleBuildTests") },
+    { Name = "Profile", Suite = require("./ProfileTests") },
+    { Name = "Motorsport", Suite = require("./MotorsportTests") },
+    { Name = "Crank", Suite = require("./CrankTests") },
+    { Name = "Live", Suite = require("./LiveTests") },
 }
 
 return suites

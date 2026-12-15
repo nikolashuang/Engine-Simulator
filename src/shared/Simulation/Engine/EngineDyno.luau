@@ -6,6 +6,9 @@
 local EngineTypes = require("./EngineTypes")
 local EnginePerformance = require("./EnginePerformance")
 local EngineEcu = require("./EngineEcu")
+local EngineThermal = require("./EngineThermal")
+local EngineSimulator = require("./EngineSimulator")
+local EngineWear = require("./EngineWear")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 type DynoSettings = EngineTypes.DynoSettings
@@ -83,6 +86,58 @@ local function CollectWarnings(config: EngineConfiguration, row: PerformanceResu
     end
 end
 
+--BOOSTED--
+-- A turbo engine's boost depends on how fast the turbo spins, which depends on the exhaust it has
+-- been fed. The dyno holds each rpm with the dynamic engine at full throttle until the turbo and
+-- wastegate settle, carrying the turbo from point to point like a slow real sweep, then reads the
+-- settled point. Coolant and oil are held at operating temperature and the engine never wears.
+-- Boosted sweeps run at standard conditions (EngineSimulator.Environment).
+
+local FIRST_SETTLE_TIME = 3 -- s
+local SETTLE_TIME = 1.5 -- s per point after the first
+local LIMITER_MARGIN_RPM = 150
+
+type BoostedRig = { State: EngineTypes.EngineState, Input: EngineTypes.EngineInput }
+
+local function NewBoostedRig(config: EngineConfiguration): BoostedRig
+    local state = EngineSimulator.NewState(config)
+    state.IsRunning = true
+    local input = EngineSimulator.NewInput()
+    input.IgnitionOn = true
+    input.Throttle = 1
+    return { State = state, Input = input }
+end
+
+local function EvaluateBoosted(config: EngineConfiguration, rig: BoostedRig, rpm: number, sweep: DynoSettings, settleTime: number): PerformanceResult
+    local state = rig.State
+    local operating = config.Thermal.OperatingTemperature
+    local dt = EngineSimulator.FIXED_DT
+    -- Each step spins the unloaded crank up a little before it is held again, so settle points at
+    -- the limiter a margin below it; otherwise the limiter cuts fuel and starves the turbo
+    local holdRpm = math.min(rpm, config.Limits.RevLimitRpm - LIMITER_MARGIN_RPM)
+    for _ = 1, math.floor(settleTime / dt + 0.5) do
+        EngineSimulator.SetRunning(config, state, holdRpm)
+        state.CoolantTemperature = operating
+        state.OilTemperature = operating
+        state.Failure = nil
+        EngineSimulator.Step(config, state, rig.Input, dt)
+    end
+    state.Condition = EngineWear.NewCondition()
+
+    local ambient = EngineSimulator.Environment.AMBIENT_PRESSURE
+    local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, state.ManifoldPressure / ambient)
+    return EnginePerformance.Evaluate(config, {
+        Rpm = rpm,
+        ManifoldPressure = state.ManifoldPressure,
+        AmbientPressure = ambient,
+        IntakeTemperature = state.IntakeTemperature,
+        Lambda = sweep.Lambda or mapLambda,
+        SparkAdvance = sparkAdvance,
+        KnockControl = config.Ecu.KnockControl,
+        ExhaustPressure = state.ExhaustManifoldPressure,
+    })
+end
+
 function EngineDyno.RunSweep(config: EngineConfiguration, settings: DynoSettings?): DynoResult
     local sweep = settings or EngineDyno.GetDefaultSettings(config)
     if sweep.StepRpm <= 0 then error("StepRpm must be positive", 2) end
@@ -106,17 +161,26 @@ function EngineDyno.RunSweep(config: EngineConfiguration, settings: DynoSettings
         table.insert(rpmPoints, sweep.EndRpm)
     end
 
-    for _, rpm in rpmPoints do
-        local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, 1) -- Wide open throttle: load 1
-        local row = EnginePerformance.Evaluate(config, {
-            Rpm = rpm,
-            ManifoldPressure = sweep.AmbientPressure,
-            AmbientPressure = sweep.AmbientPressure,
-            IntakeTemperature = sweep.IntakeTemperature,
-            Lambda = sweep.Lambda or mapLambda,
-            SparkAdvance = sparkAdvance,
-            KnockControl = config.Ecu.KnockControl,
-        })
+    local boosted = if config.ForcedInduction then NewBoostedRig(config) else nil
+    -- The dyno cell holds coolant at operating temperature, so the charge picks up the same engine heat as on the road
+    local naIntakeTemperature = EngineThermal.GetIntakeTemperature(config.Thermal, sweep.IntakeTemperature, config.Thermal.OperatingTemperature)
+
+    for index, rpm in rpmPoints do
+        local row
+        if boosted then
+            row = EvaluateBoosted(config, boosted, rpm, sweep, if index == 1 then FIRST_SETTLE_TIME else SETTLE_TIME)
+        else
+            local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, 1) -- Wide open throttle: load 1
+            row = EnginePerformance.Evaluate(config, {
+                Rpm = rpm,
+                ManifoldPressure = sweep.AmbientPressure,
+                AmbientPressure = sweep.AmbientPressure,
+                IntakeTemperature = naIntakeTemperature,
+                Lambda = sweep.Lambda or mapLambda,
+                SparkAdvance = sparkAdvance,
+                KnockControl = config.Ecu.KnockControl,
+            })
+        end
         table.insert(rows, row)
         CollectWarnings(config, row, warnings)
 

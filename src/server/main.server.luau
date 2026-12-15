@@ -1,3 +1,11 @@
 local DynoService = require(script.Parent.Services.DynoService)
+local DragService = require(script.Parent.Services.DragService)
+local ProfileService = require(script.Parent.Services.ProfileService)
+local RaceService = require(script.Parent.Services.RaceService)
+local MotorsportService = require(script.Parent.Services.MotorsportService)
 
 DynoService.Init()
+DragService.Init()
+ProfileService.Init()
+RaceService.Init()
+MotorsportService.Init()

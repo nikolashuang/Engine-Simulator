@@ -128,7 +128,14 @@ end
 
 -- Left series use the left axis, right series the right axis; each axis scales to the largest
 -- value of its series. The first series on each side names the axis and colours its labels.
-function DynoGraph.Draw(graph: Graph, leftSeries: { Series }, rightSeries: { Series }, minX: number, maxX: number)
+-- Optional x axis for graphs that are not against RPM (labels at multiples of Step, shown divided by Divisor)
+export type XAxis = {
+    Name: string,
+    Step: number,
+    Divisor: number,
+}
+
+function DynoGraph.Draw(graph: Graph, leftSeries: { Series }, rightSeries: { Series }, minX: number, maxX: number, xAxis: XAxis?)
     graph.Lines:ClearAllChildren()
     graph.MinX = minX
     graph.MaxX = maxX
@@ -174,12 +181,12 @@ function DynoGraph.Draw(graph: Graph, leftSeries: { Series }, rightSeries: { Ser
         MakeLabel(graph.Lines, string.format("%d", rightMax * fraction), UDim2.new(1, 6, 0, y), Vector2.new(0, 0.5), rightAxis.Color)
     end
 
-    local rpmStep = if maxX - minX > 12000 then 2000 else 1000
-    for rpm = math.ceil(minX / rpmStep) * rpmStep, maxX, rpmStep do
-        local x = (rpm - minX) / (maxX - minX) * plotSize.X
-        MakeLabel(graph.Lines, string.format("%d", rpm / 1000), UDim2.new(0, x, 1, 6), Vector2.new(0.5, 0), AXIS_TEXT_COLOR)
+    local axis = xAxis or { Name = "RPM x1000", Step = if maxX - minX > 12000 then 2000 else 1000, Divisor = 1000 }
+    for value = math.ceil(minX / axis.Step) * axis.Step, maxX, axis.Step do
+        local x = (value - minX) / (maxX - minX) * plotSize.X
+        MakeLabel(graph.Lines, string.format("%d", value / axis.Divisor), UDim2.new(0, x, 1, 6), Vector2.new(0.5, 0), AXIS_TEXT_COLOR)
     end
-    MakeLabel(graph.Lines, "RPM x1000", UDim2.new(0.5, 0, 1, 18), Vector2.new(0.5, 0), AXIS_TEXT_COLOR, 11)
+    MakeLabel(graph.Lines, axis.Name, UDim2.new(0.5, 0, 1, 18), Vector2.new(0.5, 0), AXIS_TEXT_COLOR, 11)
     MakeLabel(graph.Lines, leftAxis.Name, UDim2.fromOffset(0, -18), Vector2.new(0, 0), leftAxis.Color)
     MakeLabel(graph.Lines, rightAxis.Name, UDim2.new(1, 0, 0, -18), Vector2.new(1, 0), rightAxis.Color)
 

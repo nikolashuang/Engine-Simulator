@@ -145,6 +145,112 @@ return function(test: TestRunner.TestContext)
         ExpectNear(state.Engine.Rpm, roadRpm, 0.01)
     end)
 
+    test.Case("pulling away: the automatic clutch locks soon and the RPM then climbs with road speed", function()
+        -- Regression: the clutch used to bite by RPM alone, so the engine hung at the bite RPM
+        -- (about 6,900 on the bike) while the vehicle sped up to nearly 60 km/h in 1st
+        for _, case in { { bike, "Bike", 1, 1.6 }, { bike, "Bike", 0.3, 1.6 }, { car, "Stock", 0.3, 2.2 }, { car, "Stock", 1, 3.5 } } do
+            local vehicle = case[1] :: VehicleTypes.VehicleConfiguration
+            local engine = Engine(case[2] :: string)
+            local throttle = case[3] :: number
+            local name = `{case[2]} at {throttle * 100}% throttle`
+            local state, input = Idling(vehicle, engine)
+            VehicleSimulator.Shift(vehicle, state, 1)
+            Run(vehicle, engine, state, input, 0.5)
+            input.Throttle = throttle
+
+            local lockTime: number? = nil
+            for step = 1, math.floor(4 / DT) do
+                VehicleSimulator.Step(vehicle, engine, state, input, DT)
+                if state.ClutchHeld then
+                    lockTime = step * DT
+                    break
+                end
+            end
+            ExpectTrue(lockTime ~= nil and lockTime <= (case[4] :: number), `{name}: clutch took {lockTime or "over 4"} s to lock`)
+            ExpectTrue(state.Engine.IsRunning, `{name}: stalled`)
+
+            local lockRpm = state.Engine.Rpm
+            Run(vehicle, engine, state, input, 0.3)
+            local roadRpm = Units.RadiansPerSecondToRpm(state.Speed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, 1))
+            ExpectTrue(state.Engine.Rpm > lockRpm + 100, `{name}: RPM did not climb after locking`)
+            ExpectNear(state.Engine.Rpm, roadRpm, roadRpm * 0.02)
+        end
+    end)
+
+    test.Case("automatic clutch never takes more than the tyre can grip while pulling away", function()
+        local state, input = Idling(bike, bikeEngine)
+        VehicleSimulator.Shift(bike, state, 1)
+        Run(bike, bikeEngine, state, input, 0.5)
+        input.Throttle = 0.3
+        for _ = 1, math.floor(2 / DT) do
+            VehicleSimulator.Step(bike, bikeEngine, state, input, DT)
+            ExpectTrue(not state.TyreSliding, "part-throttle pull-away spun the tyre")
+        end
+    end)
+
+    test.Case("automatic gearbox shifts up through the gears and back down to 1st when braking", function()
+        for _, pair in { { car, "Stock" }, { bike, "Bike" } } do
+            local vehicle = pair[1] :: VehicleTypes.VehicleConfiguration
+            local engine = Engine(pair[2] :: string)
+            local state, input = Idling(vehicle, engine)
+            VehicleSimulator.Shift(vehicle, state, 1)
+            input.Throttle = 1
+            local highest = 1
+            local limiterHits = 0
+            for _ = 1, math.floor(25 / DT) do
+                local direction = VehicleSimulator.GetAutomaticShiftDirection(vehicle, engine, state, input.Throttle)
+                if direction ~= 0 then VehicleSimulator.Shift(vehicle, state, direction) end
+                VehicleSimulator.Step(vehicle, engine, state, input, DT)
+                highest = math.max(highest, state.Gear)
+                if state.Engine.RevLimiterActive and state.Gear < #vehicle.Drivetrain.GearRatios then limiterHits += 1 end
+            end
+            ExpectTrue(highest >= 4, `{pair[2]} only reached gear {highest}`)
+            ExpectEqual(limiterHits, 0, `{pair[2]} hit the limiter below top gear`)
+
+            input.Throttle = 0
+            input.Brake = 1
+            for _ = 1, math.floor(20 / DT) do
+                local direction = VehicleSimulator.GetAutomaticShiftDirection(vehicle, engine, state, input.Throttle)
+                if direction ~= 0 then VehicleSimulator.Shift(vehicle, state, direction) end
+                VehicleSimulator.Step(vehicle, engine, state, input, DT)
+            end
+            ExpectEqual(state.Speed, 0, `{pair[2]} did not stop`)
+            ExpectEqual(state.Gear, 1, `{pair[2]} did not shift down to 1st`)
+            ExpectTrue(state.Engine.IsRunning, `{pair[2]} stalled coming to a stop`)
+        end
+    end)
+
+    test.Case("automatic gearbox short-shifts at light throttle and never picks neutral", function()
+        local state = Rolling(car, stockEngine, 2, 4000)
+        state.Engine.Rpm = 4000
+        ExpectEqual(VehicleSimulator.GetAutomaticShiftDirection(car, stockEngine, state, 0.2), 1)
+        ExpectEqual(VehicleSimulator.GetAutomaticShiftDirection(car, stockEngine, state, 1), 0)
+        local slow = Rolling(car, stockEngine, 1, 900)
+        slow.Engine.Rpm = 900
+        ExpectEqual(VehicleSimulator.GetAutomaticShiftDirection(car, stockEngine, slow, 0), 0)
+        local neutral = Rolling(car, stockEngine, 1, 6900)
+        neutral.Engine.Rpm = 6900
+        neutral.Gear = 0
+        ExpectEqual(VehicleSimulator.GetAutomaticShiftDirection(car, stockEngine, neutral, 1), 0)
+    end)
+
+    test.Case("manual gearbox needs the clutch pedal down to shift and has no automatic clutch", function()
+        ExpectTrue(VehicleSimulator.CanShiftByHand("Sequential", nil))
+        ExpectTrue(VehicleSimulator.CanShiftByHand("Automatic", nil))
+        ExpectTrue(not VehicleSimulator.CanShiftByHand("Manual", nil))
+        ExpectTrue(not VehicleSimulator.CanShiftByHand("Manual", 0.5))
+        ExpectTrue(VehicleSimulator.CanShiftByHand("Manual", 1))
+        ExpectEqual(VehicleSimulator.GetPedalForMode("Manual", nil), 0)
+        ExpectEqual(VehicleSimulator.GetPedalForMode("Sequential", nil), nil)
+
+        -- Selecting 1st at idle with the pedal up stalls a Manual, while the automatic clutch idles
+        local state, input = Idling(car, stockEngine)
+        VehicleSimulator.Shift(car, state, 1)
+        input.ClutchPedal = VehicleSimulator.GetPedalForMode("Manual", nil)
+        Run(car, stockEngine, state, input, 3)
+        ExpectTrue(not state.Engine.IsRunning, "manual with the pedal up should stall at a standstill")
+    end)
+
     test.Case("drive force never exceeds tyre grip", function()
         local state, input = Idling(car, stockEngine)
         VehicleSimulator.Shift(car, state, 1)

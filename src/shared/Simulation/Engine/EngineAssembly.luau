@@ -21,6 +21,7 @@ local EngineGeometry = require("./EngineGeometry")
 local EngineValidation = require("./EngineValidation")
 local EngineBreathing = require("./EngineBreathing")
 local EngineEcu = require("./EngineEcu")
+local EngineCrank = require("./EngineCrank")
 local ComponentTypes = require("../../Components/ComponentTypes")
 local ComponentRegistry = require("../../Components/ComponentRegistry")
 local AssemblyConfig = require("../../Engine/AssemblyConfig")
@@ -111,6 +112,7 @@ type ResolvedParts = {
     Intake: ComponentTypes.IntakeDefinition,
     Exhaust: ComponentTypes.ExhaustDefinition,
     Flywheel: ComponentTypes.FlywheelDefinition,
+    Turbo: ComponentTypes.TurboDefinition?,
 }
 
 local function ResolveParts(registry: Registry, assembly: EngineAssembly, issues: { AssemblyIssue }): ResolvedParts?
@@ -122,7 +124,9 @@ local function ResolveParts(registry: Registry, assembly: EngineAssembly, issues
         local definition = if type(id) == "string" then ComponentRegistry.Get(registry, id) else nil
         local field = `Parts.{category}`
 
-        if id == nil then
+        if id == nil and ComponentRegistry.OPTIONAL_CATEGORIES[category] then
+            continue
+        elseif id == nil then
             AddIssue(issues, "CannotAssemble", "MISSING_PART", field, `No {category} is fitted.`)
             complete = false
         elseif not definition or (definition :: any).Category ~= category then
@@ -153,6 +157,11 @@ local function CheckFit(parts: ResolvedParts, issues: { AssemblyIssue }): boolea
         AddIssue(issues, "CannotAssemble", "HEAD_DOES_NOT_FIT_BLOCK", "Parts.CylinderHead", `{head.Name} does not bolt to {block.Name}.`, "Choose a head made for this block.")
     end
 
+    local turbo = parts.Turbo
+    if turbo and turbo.Interface ~= head.Interface then
+        AddIssue(issues, "CannotAssemble", "TURBO_DOES_NOT_FIT_HEAD", "Parts.Turbo", `{turbo.Name} does not bolt to {head.Name}.`, "Choose a turbo kit made for this head.")
+    end
+
     if pistons.Bore < block.BoreMin - DIAMETER_TOLERANCE or pistons.Bore > block.BoreMax + DIAMETER_TOLERANCE then
         AddIssue(issues, "CannotAssemble", "BORE_OUTSIDE_BLOCK_RANGE", "Parts.Pistons", `{Millimetres(pistons.Bore)} pistons need a bore this block cannot be machined to ({Millimetres(block.BoreMin)} to {Millimetres(block.BoreMax)}).`, "Choose pistons within the block's bore range.")
     end
@@ -177,6 +186,15 @@ local function CheckFit(parts: ResolvedParts, issues: { AssemblyIssue }): boolea
         AddIssue(issues, "CannotAssemble", "VALVE_HITS_PISTON", "Parts.Camshaft", `{Millimetres(cam.ValveLift)} valve lift is more than the {Millimetres(pistons.MaxValveLift)} the piston valve reliefs allow.`, "Use pistons with deeper valve reliefs or a milder cam.")
     end
 
+    local cylinderCount = block.CylinderCount
+    if #crank.PinAngles ~= cylinderCount then
+        AddIssue(issues, "CannotAssemble", "CRANK_DOES_NOT_FIT_BLOCK", "Parts.Crankshaft", `{crank.Name} has {#crank.PinAngles} throws for a {cylinderCount}-cylinder block.`, "Choose a crank made for this block.")
+    elseif #block.CylinderBanks ~= cylinderCount or #block.CylinderOffsets ~= cylinderCount then
+        AddIssue(issues, "CannotAssemble", "BLOCK_LAYOUT_INCOMPLETE", "Parts.Block", `{block.Name} does not place all {cylinderCount} cylinders.`)
+    elseif not EngineCrank.SolveFiringAngles(EngineAssembly.GetCylinders(parts), crank.FiringOrder) then
+        AddIssue(issues, "CannotAssemble", "FIRING_ORDER_IMPOSSIBLE", "Parts.Crankshaft", `No cam phasing fires {block.Name} in the order {table.concat(crank.FiringOrder, "-")} with {crank.Name}.`, "Choose a crank made for this block.")
+    end
+
     if rods.Length <= crank.Stroke / 2 then
         AddIssue(issues, "CannotAssemble", "ROD_SHORTER_THAN_CRANK_RADIUS", "Parts.ConnectingRods", "Rod is not longer than the crank radius, so the crank cannot turn.")
     end
@@ -185,6 +203,12 @@ local function CheckFit(parts: ResolvedParts, issues: { AssemblyIssue }): boolea
 end
 
 --DERIVATION--
+
+-- Each cylinder's axis and offset from the block, pin angle from the crank
+function EngineAssembly.GetCylinders(parts: ResolvedParts): { EngineTypes.CylinderPlacement }
+    local block = parts.Block
+    return EngineCrank.Place(block.BankAngle, block.CylinderBanks, block.CylinderOffsets, parts.Crankshaft.PinAngles)
+end
 
 -- Deck clearance = deck height - (crank radius + rod length + compression height); positive = below the deck
 function EngineAssembly.GetDeckClearance(parts: ResolvedParts): number
@@ -261,6 +285,9 @@ local function GetBreathingInput(parts: ResolvedParts): EngineBreathing.Breathin
 
         ExhaustPipeDiameter = parts.Exhaust.PipeDiameter,
         ExhaustLossCoefficient = parts.Exhaust.LossCoefficient,
+
+        IntakeTuningGain = parts.Intake.TuningGain,
+        ExhaustTuningGain = parts.Exhaust.TuningGain,
     }
 end
 
@@ -270,6 +297,8 @@ local function Derive(parts: ResolvedParts, assembly: EngineAssembly, breathingI
     local deckClearance = EngineAssembly.GetDeckClearance(parts)
     local clearanceVolume = EngineAssembly.GetClearanceVolume(parts)
     local mechanicalMax, limitedBy = GetMechanicalLimit(parts)
+    local cylinders = EngineAssembly.GetCylinders(parts)
+    local firingAngles = EngineCrank.SolveFiringAngles(cylinders, parts.Crankshaft.FiringOrder) or {}
 
     return {
         Bore = bore,
@@ -285,6 +314,8 @@ local function Derive(parts: ResolvedParts, assembly: EngineAssembly, breathingI
         MechanicalLimitedBy = limitedBy,
         CamPeakRpm = EngineBreathing.GetCamPeakRpm(parts.Camshaft.Duration, parts.Intake.RunnerLength),
         InletMachIndexAtRevLimit = EngineBreathing.GetInletMachIndex(breathingInput, assembly.Settings.RevLimitRpm),
+        FiringIntervals = EngineCrank.GetFiringIntervals(firingAngles),
+        Balance = EngineCrank.GetBalance(cylinders, stroke / 2, parts.ConnectingRods.Length),
     }
 end
 
@@ -323,6 +354,32 @@ end
 
 --CONFIG--
 
+local function BuildTurbo(turbo: ComponentTypes.TurboDefinition): EngineTypes.TurboModel
+    local base = AssemblyConfig.BaseModels.Turbo
+    return {
+        Name = turbo.Name,
+        CompressorRadius = turbo.CompressorRadius,
+        WorkFactor = base.WorkFactor,
+        PeakEfficiency = turbo.PeakEfficiency,
+        PeakFlow = turbo.PeakFlow,
+        ChokeFlow = turbo.ChokeFlow,
+        MinEfficiency = base.MinEfficiency,
+        MaxShaftSpeed = turbo.MaxShaftSpeed,
+        TurbineEfficiency = turbo.TurbineEfficiency,
+        TurbineArea = turbo.TurbineArea,
+        WastegateArea = turbo.WastegateArea,
+        RotorInertia = turbo.RotorInertia,
+        BearingDrag = turbo.BearingDrag,
+        SpringBoost = turbo.SpringBoost,
+        IntercoolerEffectiveness = turbo.IntercoolerEffectiveness,
+        IntercoolerPressureLoss = turbo.IntercoolerPressureLoss,
+        ExhaustEnergyFraction = base.ExhaustEnergyFraction,
+        MaxExhaustTemperature = base.MaxExhaustTemperature,
+        WastegateGain = base.WastegateGain,
+        WastegateIntegralGain = base.WastegateIntegralGain,
+    }
+end
+
 local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, derived: AssemblyDerived, breathingInput: EngineBreathing.BreathingInput, tune: EcuTune, fuel: FuelDefinition): EngineConfiguration
     local base = AssemblyConfig.BaseModels
     local crank, pistons, rods = parts.Crankshaft, parts.Pistons, parts.ConnectingRods
@@ -336,6 +393,12 @@ local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, deriv
         Layout = parts.Block.Layout,
         CylinderCount = cylinderCount,
         StrokesPerCycle = 4,
+        BankAngle = parts.Block.BankAngle,
+        Cylinders = EngineAssembly.GetCylinders(parts),
+        Crank = {
+            Arrangement = crank.Arrangement,
+            FiringOrder = table.clone(crank.FiringOrder),
+        },
 
         Bore = pistons.Bore,
         Stroke = crank.Stroke,
@@ -389,6 +452,7 @@ local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, deriv
         Control = table.clone(base.Control),
         Thermal = table.clone(base.Thermal),
         Wear = table.clone(base.Wear),
+        ForcedInduction = if parts.Turbo then BuildTurbo(parts.Turbo) else nil,
     } :: any
 
     config.Ecu = EngineEcu.Generate(config, tune, math.max(mechanicalMax, assembly.Settings.RevLimitRpm) + 1000)
@@ -489,7 +553,8 @@ function EngineAssembly.Build(assembly: EngineAssembly, registry: Registry?): As
 end
 
 -- Returns a new assembly with one part swapped; the original is left untouched
-function EngineAssembly.ReplacePart(assembly: EngineAssembly, category: ComponentTypes.ComponentCategory, definitionId: string): EngineAssembly
+-- definitionId nil removes an optional part (a turbo)
+function EngineAssembly.ReplacePart(assembly: EngineAssembly, category: ComponentTypes.ComponentCategory, definitionId: string?): EngineAssembly
     local parts = table.clone(assembly.Parts);
     (parts :: any)[category] = definitionId
 

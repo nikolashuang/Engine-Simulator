@@ -2,8 +2,16 @@
 
 --[[
     Engine sound for one engine, driven by its simulated state. 2D (bench UI), built on the
-    Audio API: two AudioPlayers -> AudioEqualizer -> AudioDeviceOutput for the engine loop, and
-    effect players (starter, turbo whistle, blow-off, gear shift) wired straight to the output.
+    Audio API: engine loop players -> AudioEqualizer -> AudioFader -> AudioDeviceOutput, and
+    effect players (starter, turbo whistle, blow-off, gear shift) wired straight to the fader.
+    The fader is the master gain (OUTPUT_GAIN): players cap at Volume 3, so loudness beyond
+    that comes from here.
+
+    Up to three layers: the profile's own loop (low, recorded near idle), an optional Mid loop
+    and an optional High loop. Neighbouring layers crossfade with equal power as rpm rises
+    through MidBlendStart..MidBlendEnd and HighBlendStart..HighBlendEnd (fractions of the rev
+    limit), so each part of the rev range plays a recording made there instead of an idle
+    sped up.
 
     Pitch follows RPM. Loudness follows load (manifold pressure, i.e. how much charge each
     cylinder burns) and RPM. With the throttle shut the treble is cut, so engine braking and the limiter's fuel cut
@@ -17,7 +25,7 @@
 
     Effects are optional inputs: a caller that leaves StarterEngaged, Throttle and
     TurboSpeedFraction out hears the engine loop alone.
-    - Starter: loops while StarterEngaged, pitched by cranking speed.
+    - Starter: loops while StarterEngaged, pitched by cranking speed; bikes use their own crank.
     - Turbo whistle: loops while TurboSpeedFraction > 0; pitch and loudness rise with shaft speed.
     - Blow-off: one shot when the throttle snaps shut with boost in the intake.
     - Gear shift: one shot from PlayShift.
@@ -42,10 +50,20 @@ export type EngineSoundInput = {
     BoostPressure: number?, -- Pa above ambient before the throttle, for the blow-off
 }
 
-export type Voice = {
-    Folder: Folder,
+type LoopLayer = EngineSoundConfig.LoopLayer
+
+-- Two players taking turns over one recording's loop region
+type LoopState = {
     Players: { AudioPlayer },
     Active: number, -- Index of the player carrying the loop
+    Layer: LoopLayer?,
+}
+
+export type Voice = {
+    Folder: Folder,
+    Low: LoopState,
+    Mid: LoopState,
+    High: LoopState,
     Level: number, -- Smoothed loudness before the crossfade gains
     Equalizer: AudioEqualizer,
     Profile: SoundProfile?,
@@ -58,10 +76,12 @@ export type Voice = {
     LastThrottle: number,
 }
 
-local MASTER_VOLUME = 1.5 -- Scales every engine sound; lower to make the bench quieter
+local MASTER_VOLUME = 1.5 -- Scales every engine sound before the fader
+local OUTPUT_GAIN = 3 -- (calibration) fader gain, the AudioFader maximum; Nikolas found 1 far too quiet
 local STOPPED_RPM = 30 -- Below this the engine is treated as stopped
 local MOTORING_VOLUME_FRACTION = 0.15 -- Cranking or spinning down: mechanical noise only
 local SMOOTHING_RATE = 12 -- 1/s, how fast loudness and tone follow the engine (avoids clicks)
+local OVERRUN_FROM_FRACTION = 0.2 -- Treble cut on overrun starts above this share of the rev limit
 local BLOW_OFF_FROM_THROTTLE = 0.5 -- Throttle must have been above this...
 local BLOW_OFF_TO_THROTTLE = 0.15 -- ...and drop below this in one step for a blow-off
 
@@ -76,7 +96,7 @@ local function Connect(parent: Instance, source: Instance, target: Instance)
     wire.Parent = parent
 end
 
-local function NewEffectPlayer(folder: Folder, output: AudioDeviceOutput, effect: EffectSound): AudioPlayer
+local function NewEffectPlayer(folder: Folder, output: AudioFader, effect: EffectSound): AudioPlayer
     local player = Instance.new("AudioPlayer")
     player.Name = effect.Name
     player.Asset = effect.Asset
@@ -97,26 +117,35 @@ function EngineAudio.New(parent: Instance): Voice
     local equalizer = Instance.new("AudioEqualizer")
     equalizer.Parent = folder
 
-    local output = Instance.new("AudioDeviceOutput")
+    local output = Instance.new("AudioFader")
+    output.Volume = OUTPUT_GAIN
     output.Parent = folder
     Connect(folder, equalizer, output)
 
-    local players = {}
-    for index = 1, 2 do
-        local player = Instance.new("AudioPlayer")
-        player.Name = "Loop" .. index
-        player.Looping = false
-        player.Volume = 0
-        player.Parent = folder
-        Connect(folder, player, equalizer)
-        players[index] = player
+    local device = Instance.new("AudioDeviceOutput")
+    device.Parent = folder
+    Connect(folder, output, device)
+
+    local function NewLoop(name: string): LoopState
+        local players = {}
+        for index = 1, 2 do
+            local player = Instance.new("AudioPlayer")
+            player.Name = name .. index
+            player.Looping = false
+            player.Volume = 0
+            player.Parent = folder
+            Connect(folder, player, equalizer)
+            players[index] = player
+        end
+        return { Players = players, Active = 1, Layer = nil }
     end
 
     local effects = EngineSoundConfig.Effects
     local voice = {
         Folder = folder,
-        Players = players,
-        Active = 1,
+        Low = NewLoop("Loop"),
+        Mid = NewLoop("Mid"),
+        High = NewLoop("High"),
         Level = 0,
         Equalizer = equalizer,
         Profile = nil,
@@ -132,13 +161,27 @@ function EngineAudio.New(parent: Instance): Voice
     return voice
 end
 
-local function StopAll(voice: Voice)
-    for _, player in voice.Players do
+local function StopLoop(loop: LoopState)
+    for _, player in loop.Players do
         if player.IsPlaying then player:Stop() end
         player.Volume = 0
     end
-    voice.Active = 1
+    loop.Active = 1
+end
+
+local function StopAll(voice: Voice)
+    StopLoop(voice.Low)
+    StopLoop(voice.Mid)
+    StopLoop(voice.High)
     voice.Level = 0
+end
+
+local function SetLayer(loop: LoopState, layer: LoopLayer?)
+    loop.Layer = layer
+    if not layer then return end
+    for _, player in loop.Players do
+        player.Asset = layer.Asset
+    end
 end
 
 function EngineAudio.SetProfile(voice: Voice, profile: SoundProfile)
@@ -146,8 +189,15 @@ function EngineAudio.SetProfile(voice: Voice, profile: SoundProfile)
 
     voice.Profile = profile
     StopAll(voice)
-    for _, player in voice.Players do
-        player.Asset = profile.Asset
+    SetLayer(voice.Low, profile)
+    SetLayer(voice.Mid, profile.Mid)
+    SetLayer(voice.High, profile.High)
+
+    local starter = profile.Starter or EngineSoundConfig.Effects.Starter
+    if voice.Starter.Asset ~= starter.Asset then
+        voice.Starter:Stop()
+        voice.Starter.Asset = starter.Asset
+        voice.Starter.LoopRegion = NumberRange.new(starter.LoopStart or 0, starter.LoopEnd or 0)
     end
 end
 
@@ -188,7 +238,8 @@ end
 local function UpdateEffects(voice: Voice, sound: EngineSoundInput, dt: number)
     local effects = EngineSoundConfig.Effects
 
-    local starter = effects.Starter
+    local profile = voice.Profile
+    local starter = if profile and profile.Starter then profile.Starter else effects.Starter
     local cranking = sound.StarterEngaged == true
     voice.StarterLevel = Approach(voice.StarterLevel, if cranking then MASTER_VOLUME * starter.Volume else 0, dt)
     voice.Starter.PlaybackSpeed = starter.PlaybackSpeed * math.clamp(sound.Rpm / starter.ReferenceRpm, 0.7, 1.3)
@@ -211,37 +262,59 @@ local function UpdateEffects(voice: Voice, sound: EngineSoundInput, dt: number)
     voice.LastThrottle = throttle
 end
 
--- Advances the two-player loop and returns the gains of the active and the incoming player.
-local function UpdateLoop(voice: Voice, profile: SoundProfile): (number, number)
-    local active = voice.Players[voice.Active]
-    local incoming = voice.Players[3 - voice.Active]
+-- Advances a two-player loop and returns the gains of the active and the incoming player.
+local function UpdateLoop(loop: LoopState, layer: LoopLayer): (number, number)
+    local active = loop.Players[loop.Active]
+    local incoming = loop.Players[3 - loop.Active]
 
     if not active.IsPlaying then
         if not active.IsReady then return 0, 0 end
-        active.TimePosition = profile.LoopStart
+        active.TimePosition = layer.LoopStart
         active:Play()
         return 1, 0
     end
 
-    local fadeStart = profile.LoopEnd - profile.Crossfade
+    local fadeStart = layer.LoopEnd - layer.Crossfade
     local position = active.TimePosition
     if position < fadeStart then return 1, 0 end
 
     if not incoming.IsPlaying then
-        incoming.TimePosition = profile.LoopStart
+        incoming.TimePosition = layer.LoopStart
         incoming:Play()
     end
 
-    local progress = math.clamp((position - fadeStart) / profile.Crossfade, 0, 1)
+    local progress = math.clamp((position - fadeStart) / layer.Crossfade, 0, 1)
     if progress >= 1 then
         active:Stop()
         active.Volume = 0
-        voice.Active = 3 - voice.Active
+        loop.Active = 3 - loop.Active
         return 1, 0
     end
 
     -- Equal power: the two recordings are uncorrelated, so cos/sin keeps the loudness steady
     return math.cos(progress * math.pi / 2), math.sin(progress * math.pi / 2)
+end
+
+-- Pitches, plays and sets the loudness of one layer; a layer at zero gain is stopped
+local function DriveLoop(loop: LoopState, rpm: number, level: number)
+    local layer = loop.Layer
+    if not layer then return end
+
+    if level <= 0.001 then
+        if loop.Players[loop.Active].IsPlaying then StopLoop(loop) end
+        return
+    end
+
+    local speed = math.clamp(rpm / layer.RecordedRpm, layer.MinPlaybackSpeed, layer.MaxPlaybackSpeed)
+    local pitchCurve = layer.PitchCurve
+    for _, player in loop.Players do
+        local drift = if pitchCurve then Interpolation.EvaluateCurve(pitchCurve, player.TimePosition) else 1
+        player.PlaybackSpeed = speed / drift
+    end
+
+    local activeGain, incomingGain = UpdateLoop(loop, layer)
+    loop.Players[loop.Active].Volume = level * layer.Volume * activeGain
+    loop.Players[3 - loop.Active].Volume = level * layer.Volume * incomingGain
 end
 
 function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
@@ -251,15 +324,8 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
     UpdateEffects(voice, sound, dt)
 
     if sound.Rpm < STOPPED_RPM then
-        if voice.Players[voice.Active].IsPlaying then StopAll(voice) end
+        StopAll(voice)
         return
-    end
-
-    local speed = math.clamp(sound.Rpm / profile.RecordedRpm, profile.MinPlaybackSpeed, profile.MaxPlaybackSpeed)
-    local pitchCurve = profile.PitchCurve
-    for _, player in voice.Players do
-        local drift = if pitchCurve then Interpolation.EvaluateCurve(pitchCurve, player.TimePosition) else 1
-        player.PlaybackSpeed = speed / drift
     end
 
     local targetLevel
@@ -268,10 +334,12 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
         local load = math.clamp(sound.LoadFraction, 0, 1)
         local speedFraction = math.clamp(sound.Rpm / sound.MaxRpm, 0, 1)
         local fraction = profile.IdleVolumeFraction + (1 - profile.IdleVolumeFraction) * (0.5 * load + 0.5 * speedFraction)
-        targetLevel = MASTER_VOLUME * profile.Volume * fraction
-        targetTreble = profile.OverrunMuffleDb * (1 - load)
+        targetLevel = MASTER_VOLUME * fraction
+        -- Engine braking sounds duller, but idle (low rpm, closed throttle) keeps its full tone
+        local overrun = math.clamp((speedFraction - OVERRUN_FROM_FRACTION) / 0.15, 0, 1)
+        targetTreble = profile.OverrunMuffleDb * (1 - load) * overrun
     else
-        targetLevel = MASTER_VOLUME * profile.Volume * MOTORING_VOLUME_FRACTION
+        targetLevel = MASTER_VOLUME * MOTORING_VOLUME_FRACTION
         targetTreble = profile.OverrunMuffleDb
     end
 
@@ -280,9 +348,25 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
     voice.Equalizer.HighGain = Approach(voice.Equalizer.HighGain, profile.HighGainDb + targetTreble, dt)
     voice.Equalizer.MidGain = Approach(voice.Equalizer.MidGain, targetTreble * 0.5, dt)
 
-    local activeGain, incomingGain = UpdateLoop(voice, profile)
-    voice.Players[voice.Active].Volume = voice.Level * activeGain
-    voice.Players[3 - voice.Active].Volume = voice.Level * incomingGain
+    -- Each layer's share of the sound as rpm rises; equal power keeps the loudness steady
+    local fraction = sound.Rpm / sound.MaxRpm
+    local function Blend(start: number, finish: number): number
+        return math.clamp((fraction - start) / math.max(finish - start, 0.01), 0, 1)
+    end
+    local lowGain, midGain, highGain = 1, 0, 0
+    if profile.Mid then
+        local toMid = Blend(profile.MidBlendStart or 0.15, profile.MidBlendEnd or 0.35)
+        lowGain, midGain = math.cos(toMid * math.pi / 2), math.sin(toMid * math.pi / 2)
+    end
+    if profile.High then
+        local toHigh = Blend(profile.HighBlendStart or 0.35, profile.HighBlendEnd or 0.65)
+        local keep, give = math.cos(toHigh * math.pi / 2), math.sin(toHigh * math.pi / 2)
+        if profile.Mid then midGain *= keep else lowGain *= keep end
+        highGain = give
+    end
+    DriveLoop(voice.Low, sound.Rpm, voice.Level * lowGain)
+    DriveLoop(voice.Mid, sound.Rpm, voice.Level * midGain)
+    DriveLoop(voice.High, sound.Rpm, voice.Level * highGain)
 end
 
 function EngineAudio.Destroy(voice: Voice)

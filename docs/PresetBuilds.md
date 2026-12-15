@@ -5,12 +5,16 @@ Steady-state wide open throttle dyno, 101325 Pa, 25 °C, stock ECU tune (91 AKI 
 
 | Build | Outcome | Displacement | CR | Peak torque | Peak power | Mech. max | Limited by | Inertia (kg·m²) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| Reference (typed-in) | - | 1998 cc | 10.50 | 173.6 N·m @ 4000 | 138.0 hp @ 6500 | 7800 | - | 0.1320 |
-| Stock 2.0 | Compatible | 1998 cc | 10.50 | 170.6 N·m @ 3500 | 132.1 hp @ 6500 | 7800 | Cast crank, 86 mm stroke | 0.1318 |
-| Street 2.0 | Compatible | 1998 cc | 10.50 | 166.1 N·m @ 4000 | 139.3 hp @ 6500 | 7800 | Cast crank, 86 mm stroke | 0.1318 |
-| Track 2.0 | Compatible | 1998 cc | 11.50 | 161.7 N·m @ 5250 | 164.8 hp @ 8500 | 8800 | Race cam 252/106 (valve float) | 0.0855 |
-| Stroker 2.2 | Compatible | 2163 cc | 10.71 | 179.2 N·m @ 4000 | 158.4 hp @ 7500 | 8200 | Sport cam 236/110 (valve float) | 0.1341 |
-| Supersport 600 | Compatible | 599 cc | 13.12 | 54.2 N·m @ 8000 | 98.1 hp @ 15500 | 16500 | Supersport crank, 43.8 mm stroke | 0.0236 |
+| Reference (typed-in) | - | 1998 cc | 10.50 | 169.4 N·m @ 4000 | 134.3 hp @ 6500 | 7800 | - | 0.1320 |
+| Stock 2.0 | Compatible | 1998 cc | 10.50 | 166.5 N·m @ 3250 | 128.5 hp @ 6500 | 7800 | Cast crank, 86 mm stroke | 0.1318 |
+| Street 2.0 | Compatible | 1998 cc | 10.50 | 162.1 N·m @ 4000 | 135.5 hp @ 6500 | 7800 | Cast crank, 86 mm stroke | 0.1318 |
+| Track 2.0 | Compatible | 1998 cc | 11.50 | 157.6 N·m @ 5000 | 159.8 hp @ 8500 | 8800 | Race cam 252/106 (valve float) | 0.0855 |
+| Stroker 2.2 | Compatible | 2163 cc | 10.71 | 174.8 N·m @ 4000 | 153.7 hp @ 7500 | 8200 | Sport cam 236/110 (valve float) | 0.1341 |
+| Turbo 2.0 | Compatible | 1998 cc | 9.39 | 237.3 N·m @ 3500 | 185.5 hp @ 6500 | 8000 | Street cam 220/112 (valve float) | 0.1305 |
+| Supersport 600 | Compatible | 599 cc | 13.12 | 52.9 N·m @ 8000 | 95.3 hp @ 15500 | 16500 | Supersport crank, 43.8 mm stroke | 0.0236 |
+| Hyper Sport I4 1000 | Compatible | 998 cc | 12.99 | 106.4 N·m @ 10500 | 198.4 hp @ 14000 | 15000 | Flat-plane crank, 53.6 mm stroke | 0.0275 |
+| Hyper Sport CP4 1000 | Compatible | 998 cc | 12.99 | 106.4 N·m @ 10500 | 197.0 hp @ 13800 | 14500 | Crossplane crank, 53.6 mm stroke | 0.0310 |
+| Hyper Sport V4 1000 | Compatible | 998 cc | 13.15 | 107.9 N·m @ 10500 | 207.8 hp @ 14500 | 15500 | V4 two-pin crank, 48.4 mm stroke | 0.0254 |
 
 ## Derived volumetric efficiency
 
@@ -20,7 +24,11 @@ Steady-state wide open throttle dyno, 101325 Pa, 25 °C, stock ECU tune (91 AKI 
 | Street 2.0 | 0.643 | 0.773 | 0.856 | 0.901 | 0.921 | 0.925 | 0.882 | 0.743 |
 | Track 2.0 | 0.577 | 0.671 | 0.767 | 0.840 | 0.887 | 0.912 | 0.922 | 0.921 |
 | Stroker 2.2 | 0.643 | 0.773 | 0.856 | 0.901 | 0.920 | 0.924 | 0.919 | 0.891 |
+| Turbo 2.0 | 0.711 | 0.840 | 0.898 | 0.918 | 0.918 | 0.907 | 0.854 | 0.716 |
 | Supersport 600 | 0.568 | 0.633 | 0.707 | 0.773 | 0.826 | 0.865 | 0.892 | 0.911 |
+| Hyper Sport I4 1000 | 0.556 | 0.597 | 0.669 | 0.752 | 0.832 | 0.903 | 0.961 | 1.006 |
+| Hyper Sport CP4 1000 | 0.556 | 0.597 | 0.669 | 0.752 | 0.832 | 0.903 | 0.961 | 1.006 |
+| Hyper Sport V4 1000 | 0.559 | 0.612 | 0.692 | 0.778 | 0.857 | 0.922 | 0.975 | 1.015 |
 
 ## Exhaust backpressure at WOT (kPa above ambient)
 
@@ -30,17 +38,25 @@ Steady-state wide open throttle dyno, 101325 Pa, 25 °C, stock ECU tune (91 AKI 
 | Street 2.0 | 0.1 | 0.4 | 1.0 | 2.0 | 3.3 | 4.8 | 6.0 | 5.5 |
 | Track 2.0 | 0.0 | 0.1 | 0.3 | 0.6 | 1.0 | 1.6 | 2.2 | 2.9 |
 | Stroker 2.2 | 0.1 | 0.4 | 1.2 | 2.4 | 3.9 | 5.7 | 7.6 | 9.3 |
+| Turbo 2.0 | 0.1 | 0.4 | 1.1 | 2.1 | 3.3 | 4.6 | 5.6 | 5.2 |
 | Supersport 600 | 0.0 | 0.0 | 0.1 | 0.3 | 0.5 | 0.8 | 1.2 | 1.6 |
+| Hyper Sport I4 1000 | 0.0 | 0.1 | 0.2 | 0.4 | 0.8 | 1.4 | 2.1 | 3.1 |
+| Hyper Sport CP4 1000 | 0.0 | 0.1 | 0.2 | 0.4 | 0.8 | 1.4 | 2.1 | 3.1 |
+| Hyper Sport V4 1000 | 0.0 | 0.1 | 0.2 | 0.4 | 0.8 | 1.3 | 2.0 | 2.9 |
 
 ## Torque (N·m)
 
 | Build | 1000 | 2000 | 3000 | 4000 | 5000 | 6000 | 7000 | 8000 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stock 2.0 | 138.9 | 162.7 | 170.5 | 169.0 | 162.0 | 151.7 | 132.2 | - |
-| Street 2.0 | 123.8 | 148.3 | 161.8 | 166.1 | 164.2 | 157.9 | 140.9 | - |
-| Track 2.0 | 111.9 | 129.4 | 146.5 | 157.5 | 161.7 | 160.4 | 154.7 | 145.6 |
-| Stroker 2.2 | 134.6 | 161.0 | 175.1 | 179.2 | 176.2 | 168.4 | 157.1 | - |
-| Supersport 600 | 35.2 | 39.2 | 43.8 | 47.8 | 50.7 | 52.7 | 53.8 | 54.2 |
+| Stock 2.0 | 135.7 | 159.0 | 166.5 | 164.9 | 157.9 | 147.7 | 128.4 | - |
+| Street 2.0 | 120.9 | 144.8 | 157.9 | 162.1 | 160.1 | 153.8 | 136.9 | - |
+| Track 2.0 | 109.2 | 126.3 | 143.0 | 153.6 | 157.6 | 156.2 | 150.4 | 141.4 |
+| Stroker 2.2 | 131.5 | 157.2 | 171.0 | 174.8 | 171.7 | 163.9 | 152.7 | - |
+| Turbo 2.0 | 132.1 | 167.8 | 236.5 | 235.7 | 227.3 | 212.9 | 187.6 | - |
+| Supersport 600 | 34.4 | 38.3 | 42.8 | 46.6 | 49.5 | 51.4 | 52.5 | 52.9 |
+| Hyper Sport I4 1000 | 58.0 | 62.2 | 69.8 | 78.5 | 86.7 | 93.6 | 99.0 | 102.8 |
+| Hyper Sport CP4 1000 | 58.0 | 62.2 | 69.8 | 78.5 | 86.7 | 93.6 | 99.0 | 102.8 |
+| Hyper Sport V4 1000 | 57.9 | 63.5 | 72.1 | 81.3 | 89.4 | 96.1 | 101.1 | 104.6 |
 
 ## Parts
 
@@ -56,5 +72,17 @@ Iron I4 block, Forged crank, 86 mm stroke, Forged pistons, 86 mm, high-compressi
 **Stroker 2.2** (idle 850, rev limit 7600):
 Iron I4 block, Forged stroker crank, 92 mm stroke, Forged stroker pistons, 86.5 mm, dish, Forged H-beam rods, 145 mm, 16-valve head, ported, big valves, Sport cam 236/110, Sport intake, 66 mm throttle, Sport exhaust, 57 mm, Stock flywheel.
 
+**Turbo 2.0** (idle 800, rev limit 7000):
+Iron I4 block, Forged crank, 86 mm stroke, Forged pistons, 86 mm, low-compression dish (boost), Forged H-beam rods, 145 mm, 16-valve head, Street cam 220/112, Stock intake, 60 mm throttle, Sport exhaust, 57 mm, Stock flywheel, Small turbo + intercooler.
+
 **Supersport 600** (idle 1300, rev limit 15500):
 600 supersport crankcase, Supersport crank, 43.8 mm stroke, Forged pistons, 66 mm, dome, Supersport rods, 88 mm, 600 supersport 16-valve head, Supersport cam 245/108, Airbox + 4 x 40 mm throttle bodies, 4-2-1 supersport exhaust, Alternator rotor + clutch.
+
+**Hyper Sport I4 1000** (idle 1200, rev limit 14000):
+1000 hyper sport I4 crankcase, Flat-plane crank, 53.6 mm stroke, Forged pistons, 77 mm, dome, Hyper Sport rods, 102 mm, 1000 hyper sport 16-valve head, Hyper Sport cam 255/106, Airbox + 4 x 46 mm throttle bodies, 4-2-1 hyper sport exhaust, Hyper Sport alternator rotor + clutch.
+
+**Hyper Sport CP4 1000** (idle 1200, rev limit 13800):
+1000 hyper sport I4 crankcase, Crossplane crank, 53.6 mm stroke, Forged pistons, 77 mm, dome, Hyper Sport rods, 102 mm, 1000 hyper sport 16-valve head, Hyper Sport cam 255/106, Airbox + 4 x 46 mm throttle bodies, 4-2-1 hyper sport exhaust, Hyper Sport alternator rotor + clutch.
+
+**Hyper Sport V4 1000** (idle 1300, rev limit 14500):
+1000 hyper sport 90-degree V4 crankcase, V4 two-pin crank, 48.4 mm stroke, Forged pistons, 81 mm, dome, V4 rods, 93 mm, 1000 hyper sport V4 heads (pair), V4 cams 250/106, Airbox + 4 x 48 mm throttle bodies (in the vee), V4 hyper sport exhaust, V4 alternator rotor + clutch.

@@ -32,12 +32,14 @@ return function(test: TestRunner.TestContext)
         end
     end)
 
-    test.Case("every numeric field is finite and positive except crown volume", function()
+    test.Case("every numeric field is finite and positive except crown volume and an inline bank angle", function()
         for id, definition in registry.ById do
             for field, value in definition :: any do
                 if type(value) ~= "number" then continue end
                 ExpectTrue(value == value and math.abs(value) < math.huge, `{id}.{field} is not finite`)
-                if field ~= "CrownVolume" then
+                if field == "BankAngle" then
+                    ExpectTrue(value >= 0 and value < 180, `{id}.BankAngle out of range`)
+                elseif field ~= "CrownVolume" then
                     ExpectTrue(value > 0, `{id}.{field} must be positive`)
                 end
             end
@@ -72,7 +74,7 @@ return function(test: TestRunner.TestContext)
     test.Case("unknown categories are rejected", function()
         local broken = table.clone(ComponentConfig[1]) :: any
         broken.Id = "BAD_CATEGORY"
-        broken.Category = "Turbo"
+        broken.Category = "Supercharger"
         ExpectError(function()
             ComponentRegistry.Build({ broken :: ComponentTypes.ComponentDefinition })
         end)

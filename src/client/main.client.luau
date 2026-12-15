@@ -1,5 +1,13 @@
 local DynoController = require(script.Parent.Controllers.DynoController)
+local DragController = require(script.Parent.Controllers.DragController)
+local GarageController = require(script.Parent.Controllers.GarageController)
+local ProfileController = require(script.Parent.Controllers.ProfileController)
+local MotorsportController = require(script.Parent.Controllers.MotorsportController)
 local EngineBenchController = require(script.Parent.Controllers.EngineBenchController)
 
 DynoController.Init()
+DragController.Init()
+GarageController.Init()
+ProfileController.Init()
+MotorsportController.Init()
 EngineBenchController.Init()

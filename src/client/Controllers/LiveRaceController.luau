@@ -1,0 +1,745 @@
+--!strict
+
+-- Live driving on the client (L panel). The player picks a mode (circuit time trial, drag pass,
+-- top speed run), a track, laps and a gearbox, then drives with the keyboard or a gamepad. The
+-- server runs the session and owns every time; this controller sends controls, predicts the
+-- vehicle with the same LiveSession so it responds at once, eases towards the server's snapshots,
+-- and draws everyone driving as 3D vehicles built from their parts.
+--
+-- Keys while driving: W/S throttle and brake, Shift clutch, E/Q gear up and down, A/D move across
+-- the track, X leave. Gamepad: RT/LT, RB/LB, X clutch, left stick.
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
+local EngineAssembly = require(Shared.Simulation.Engine.EngineAssembly)
+local RaceTypes = require(Shared.Simulation.Race.RaceTypes)
+local DragRace = require(Shared.Simulation.Race.DragRace)
+local LiveSession = require(Shared.Simulation.Race.LiveSession)
+local LiveRequest = require(Shared.Simulation.Race.LiveRequest)
+local TrackTypes = require(Shared.Simulation.Race.TrackTypes)
+local Track = require(Shared.Simulation.Race.Track)
+local TrackConfig = require(Shared.Race.TrackConfig)
+local AssemblyConfig = require(Shared.Engine.AssemblyConfig)
+local VehiclePartTypes = require(Shared.Simulation.Vehicle.VehiclePartTypes)
+local VehicleAssemblyConfig = require(Shared.Vehicle.VehicleAssemblyConfig)
+local Units = require(Shared.Utilities.Units)
+local Widgets = require(script.Parent.Parent.UI.Widgets)
+local TrackPlacement = require(script.Parent.Parent.Vehicles.TrackPlacement)
+local VehicleModelBuilder = require(script.Parent.Parent.Vehicles.VehicleModelBuilder)
+
+type Entrant = RaceTypes.Entrant
+type LiveSession = LiveSession.LiveSession
+
+local COLORS = Widgets.COLORS
+local Label = Widgets.Label
+local Button = Widgets.Button
+local Panel = Widgets.Panel
+
+local MODES = { "TimeTrial", "Drag", "TopSpeed" }
+local MODE_NAMES = { TimeTrial = "Circuit time trial", Drag = "Drag pass (1/4 mile)", TopSpeed = "Top speed run (8 km)" }
+local TRANSMISSIONS = { "Automatic", "Sequential", "Manual" }
+local CONTROLS_INTERVAL = 1 / 30 -- s between controls packets
+local PEDAL_RATE = 6 -- Pedal travel per s for keyboard keys
+local CORRECTION_RATE = 0.25 -- Share of the prediction error removed per server snapshot
+local SNAP_DISTANCE = 15 -- m of error past which the prediction jumps to the server
+local HISTORY_TIME = 2 -- s of predicted states kept for comparing with snapshots
+local OTHER_SMOOTHING = 10 -- 1/s, how fast other vehicles ease to their extrapolated position
+local CAMERA_BACK = 7 -- m behind the vehicle
+local CAMERA_UP = 2.4 -- m above the ground
+local CAMERA_LOOK_AHEAD = 6 -- m
+local CAMERA_SMOOTHING = 8 -- 1/s
+local PLACEHOLDER_STEP = 8 -- m per stand-in road piece when a track model is not in the place
+local REMOTE_TIMEOUT = 10 -- s
+
+local LiveRaceController = {}
+
+-- Choices
+local modeIndex = 1
+local trackIndex = 1
+local laps = 3
+local transmissionIndex = 2
+local presetIndex = 0 -- 0 = the bench build
+local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Stock
+local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local benchTune: EngineTypes.EcuTune? = nil
+
+-- Remotes
+local startRemote: RemoteFunction? = nil
+local stopRemote: RemoteFunction? = nil
+local recordsRemote: RemoteFunction? = nil
+local controlsRemote: UnreliableRemoteEvent? = nil
+
+-- My session
+type History = { Clock: number, Distance: number }
+local session: LiveSession? = nil
+local placement: TrackPlacement.Placement? = nil
+local myVehicle: VehicleModelBuilder.BuiltVehicle? = nil
+local lastDistance = 0
+local latency = 0 -- s, one way, from the start call
+local history: { History } = {}
+local controls = LiveSession.NewControls()
+local sequence = 0
+local controlsTimer = 0
+local keys: { [string]: boolean } = {}
+local gamepadThrottle, gamepadBrake, gamepadSteer = 0, 0, 0
+local serverLaps: { LiveSession.LapRecord } = {}
+local serverBest: number? = nil
+local resultText = ""
+local board: string? = nil
+local cameraFrame: CFrame? = nil
+local hiddenGuis: { ScreenGui } = {}
+
+-- Everyone else
+type Other = {
+    Roster: any,
+    Track: TrackTypes.Track?,
+    Placement: TrackPlacement.Placement?,
+    Vehicle: VehicleModelBuilder.BuiltVehicle?,
+    Snapshot: { number }?,
+    Arrival: number,
+    Shown: number, -- m, distance drawn
+    Lane: number,
+}
+local others: { [string]: Other } = {}
+
+-- UI
+local gui: ScreenGui? = nil
+local panel: Frame? = nil
+local hud: Frame? = nil
+local optionLabels: { [string]: TextLabel } = {}
+local hudLabels: { [string]: TextLabel } = {}
+local boardLabel: TextLabel? = nil
+local statusLabel: TextLabel? = nil
+local worldFolder: Folder? = nil
+
+--CHOICES--
+
+local function Settings(): LiveSession.LiveSettings
+    return {
+        Mode = MODES[modeIndex] :: LiveSession.LiveMode,
+        TrackId = TrackConfig.CIRCUIT_ORDER[trackIndex],
+        Laps = laps,
+        Transmission = TRANSMISSIONS[transmissionIndex] :: LiveSession.TransmissionMode,
+    }
+end
+
+local function GetEntrant(): Entrant
+    if presetIndex == 0 then
+        local assembly = if benchTune then EngineAssembly.WithTune(benchAssembly, benchTune) else benchAssembly
+        return DragRace.NewEntrant(assembly.Name, assembly, benchVehicle)
+    end
+    local key = AssemblyConfig.PRESET_ORDER[presetIndex]
+    local vehicle = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
+    return DragRace.NewEntrant(key, (AssemblyConfig.Presets :: any)[key], vehicle)
+end
+
+local function FormatTime(seconds: number?): string
+    if not seconds then return "--:--.---" end
+    local minutes = math.floor(seconds / 60)
+    return string.format("%d:%06.3f", minutes, seconds - minutes * 60)
+end
+
+local function FormatSpeed(metersPerSecond: number): string
+    local mph = metersPerSecond * 3600 / Units.METERS_PER_MILE
+    return string.format("%d mph  (%d km/h)", math.floor(mph + 0.5), math.floor(metersPerSecond * 3.6 + 0.5))
+end
+
+local function RefreshOptions()
+    local settings = Settings()
+    local entrant = GetEntrant()
+    optionLabels.Mode.Text = MODE_NAMES[settings.Mode]
+    optionLabels.Track.Text = if settings.Mode == "TimeTrial" then (TrackConfig.Tracks[settings.TrackId] :: any).Name else "-"
+    optionLabels.Laps.Text = if settings.Mode == "TimeTrial" then tostring(laps) else "-"
+    optionLabels.Gearbox.Text = settings.Transmission
+    optionLabels.Vehicle.Text = if presetIndex == 0 then `Bench: {entrant.Name} / {entrant.Vehicle.Name}` else `{entrant.Name} / {entrant.Vehicle.Name}`
+end
+
+local function SetStatus(text: string, color: Color3?)
+    if not statusLabel then return end
+    statusLabel.Text = text
+    statusLabel.TextColor3 = color or COLORS.Muted
+end
+
+--WORLD--
+
+local function WorldFolder(): Folder
+    if worldFolder and worldFolder.Parent then return worldFolder end
+    local folder = Instance.new("Folder")
+    folder.Name = "LiveRacing"
+    folder.Parent = workspace
+    worldFolder = folder
+    return folder
+end
+
+-- A plain road along the centreline when the track model has not been put in the place yet
+local function EnsureTrack(track: TrackTypes.Track, where: TrackPlacement.Placement)
+    local tracks = workspace:FindFirstChild(TrackPlacement.FOLDER)
+    if tracks and tracks:FindFirstChild(where.ModelName) then return end
+    local folder = WorldFolder()
+    local name = `Placeholder_{where.ModelName}`
+    if folder:FindFirstChild(name) then return end
+
+    local road = Instance.new("Model")
+    road.Name = name
+    local scale = TrackPlacement.STUDS_PER_METER
+    local length = track.Length
+    local distance = 0
+    while distance < length do
+        local step = math.min(PLACEHOLDER_STEP, length - distance)
+        local x, y, heading = Track.GetPosition(track, distance + step / 2)
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.CanCollide = false
+        part.Material = Enum.Material.Asphalt
+        part.Color = Color3.fromRGB(60, 62, 66)
+        part.Size = Vector3.new(where.RoadWidth * scale, 0.2, (step + 0.6) * scale)
+        part.CFrame = TrackPlacement.ToFrame(where, x, y, heading) * CFrame.new(0, -0.1, 0)
+        part.Parent = road
+        distance += step
+    end
+    road.Parent = folder
+end
+
+local function FrameFor(track: TrackTypes.Track, where: TrackPlacement.Placement, distance: number, lane: number): CFrame
+    local clamped = if track.Kind == "Circuit" then distance else math.clamp(distance, 0, track.Length)
+    local x, y, heading = LiveSession.GetPose(track, clamped, lane, where.HalfWidth)
+    -- Lane 0 of a drag strip is the left lane, not the centreline
+    local frame = TrackPlacement.ToFrame(where, x, y, heading)
+    return frame * CFrame.new(where.LaneBase * TrackPlacement.STUDS_PER_METER, 0, 0)
+end
+
+--OTHER DRIVERS--
+
+local function RemoveOther(userId: string)
+    local other = others[userId]
+    if not other then return end
+    if other.Vehicle then other.Vehicle.Model:Destroy() end
+    others[userId] = nil
+end
+
+local function OnRoster(roster: any)
+    if type(roster) ~= "table" then return end
+    local me = tostring(Players.LocalPlayer.UserId)
+    for userId in others do
+        if roster[userId] == nil then RemoveOther(userId) end
+    end
+    for userId, entry in roster do
+        if userId == me or type(entry) ~= "table" then continue end
+        local existing = others[userId]
+        if existing and existing.Roster.Started == entry.Started then continue end
+        RemoveOther(userId)
+        local settings = { Mode = entry.Mode, TrackId = entry.TrackId, Laps = 1, Transmission = "Automatic" }
+        local track = LiveSession.GetTrack(settings :: any)
+        local where = TrackPlacement.ForMode(entry.Mode, entry.TrackId)
+        local vehicle = VehicleModelBuilder.Build(entry.Parts, nil, tostring(entry.Name))
+        vehicle.Model.Parent = WorldFolder()
+        others[userId] = { Roster = entry, Track = track, Placement = where, Vehicle = vehicle, Snapshot = nil, Arrival = 0, Shown = 0, Lane = 0 }
+        if track and where then EnsureTrack(track, where) end
+    end
+end
+
+--PREDICTION--
+
+local function Predicted(clock: number): number?
+    -- Distance the prediction had at a session clock, interpolated from the history
+    for index = #history, 2, -1 do
+        local after, before = history[index], history[index - 1]
+        if before.Clock <= clock and clock <= after.Clock then
+            local fraction = (clock - before.Clock) / math.max(after.Clock - before.Clock, 1e-6)
+            return before.Distance + fraction * (after.Distance - before.Distance)
+        end
+    end
+    return nil
+end
+
+local function Reconcile(snapshot: { number })
+    local current = session
+    if not current or current.Phase == "Countdown" then return end
+    local serverClock, serverDistance, serverSpeed = snapshot[1], snapshot[2], snapshot[3]
+    -- The server's clock runs ahead of ours by the trip of the start reply
+    local predicted = Predicted(serverClock - latency)
+    if not predicted then return end
+    local gap = serverDistance - predicted
+    local state = current.State
+    if math.abs(gap) > SNAP_DISTANCE then
+        state.Distance += gap
+        state.Speed = serverSpeed
+        table.clear(history)
+        return
+    end
+    state.Distance += gap * CORRECTION_RATE
+    state.Speed = math.max(state.Speed + (serverSpeed - state.Speed) * CORRECTION_RATE * 0.5, 0)
+end
+
+local function OnSnapshots(snapshots: any)
+    if type(snapshots) ~= "table" then return end
+    local now = os.clock()
+    for userId, snapshot in snapshots do
+        if type(snapshot) ~= "table" then continue end
+        if userId == tostring(Players.LocalPlayer.UserId) then
+            Reconcile(snapshot)
+            continue
+        end
+        local other = others[userId]
+        if other then
+            other.Snapshot = snapshot
+            other.Arrival = now
+        end
+    end
+end
+
+--CONTROLS--
+
+local function KeyDown(name: string): boolean
+    return keys[name] == true
+end
+
+local function UpdateControls(dt: number)
+    local function Pedal(current: number, down: boolean, analog: number): number
+        if analog > 0.05 then return analog end
+        local target = if down then 1 else 0
+        if current < target then return math.min(current + PEDAL_RATE * dt, target) end
+        return math.max(current - PEDAL_RATE * dt, target)
+    end
+    controls.Throttle = Pedal(controls.Throttle, KeyDown("Throttle"), gamepadThrottle)
+    controls.Brake = Pedal(controls.Brake, KeyDown("Brake"), gamepadBrake)
+    controls.Clutch = Pedal(controls.Clutch, KeyDown("Clutch"), 0)
+    local steer = (if KeyDown("Right") then 1 else 0) - (if KeyDown("Left") then 1 else 0)
+    controls.Steer = if math.abs(gamepadSteer) > 0.15 then gamepadSteer else steer
+end
+
+local function SendControls()
+    local remote = controlsRemote
+    if not remote then return end
+    sequence += 1
+    remote:FireServer({
+        Sequence = sequence,
+        Throttle = controls.Throttle,
+        Brake = controls.Brake,
+        Clutch = controls.Clutch,
+        ShiftUps = controls.ShiftUps,
+        ShiftDowns = controls.ShiftDowns,
+        Steer = controls.Steer,
+    })
+end
+
+local DRIVE_KEYS = {
+    [Enum.KeyCode.W] = "Throttle", [Enum.KeyCode.Up] = "Throttle",
+    [Enum.KeyCode.S] = "Brake", [Enum.KeyCode.Down] = "Brake",
+    [Enum.KeyCode.LeftShift] = "Clutch", [Enum.KeyCode.RightShift] = "Clutch", [Enum.KeyCode.ButtonX] = "Clutch",
+    [Enum.KeyCode.A] = "Left", [Enum.KeyCode.Left] = "Left",
+    [Enum.KeyCode.D] = "Right", [Enum.KeyCode.Right] = "Right",
+}
+
+local Stop: () -> ()
+
+local function OnDriveKey(_actionName: string, inputState: Enum.UserInputState, inputObject: InputObject): Enum.ContextActionResult
+    local code = inputObject.KeyCode
+    if code == Enum.KeyCode.ButtonR2 then
+        gamepadThrottle = inputObject.Position.Z
+    elseif code == Enum.KeyCode.ButtonL2 then
+        gamepadBrake = inputObject.Position.Z
+    elseif code == Enum.KeyCode.Thumbstick1 then
+        gamepadSteer = inputObject.Position.X
+    elseif inputState == Enum.UserInputState.Begin then
+        if code == Enum.KeyCode.E or code == Enum.KeyCode.ButtonR1 then
+            controls.ShiftUps += 1
+        elseif code == Enum.KeyCode.Q or code == Enum.KeyCode.ButtonL1 then
+            controls.ShiftDowns += 1
+        elseif code == Enum.KeyCode.X then
+            Stop()
+        elseif DRIVE_KEYS[code] then
+            keys[DRIVE_KEYS[code]] = true
+        end
+    elseif inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel then
+        if DRIVE_KEYS[code] then keys[DRIVE_KEYS[code]] = false end
+    end
+    return Enum.ContextActionResult.Sink
+end
+
+local function BindDriving(bound: boolean)
+    if not bound then
+        ContextActionService:UnbindAction("LiveDriving")
+        table.clear(keys)
+        gamepadThrottle, gamepadBrake, gamepadSteer = 0, 0, 0
+        return
+    end
+    -- Above the engine bench, which also listens to W/S/E/Q/Shift
+    ContextActionService:BindActionAtPriority("LiveDriving", OnDriveKey, false, Enum.ContextActionPriority.High.Value + 5,
+        Enum.KeyCode.W, Enum.KeyCode.S, Enum.KeyCode.A, Enum.KeyCode.D, Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left, Enum.KeyCode.Right,
+        Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.X, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift,
+        Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR1, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonX, Enum.KeyCode.Thumbstick1)
+end
+
+--HUD--
+
+local function RefreshBoard()
+    local remote = recordsRemote
+    local key = board
+    if not remote or not key or not boardLabel then return end
+    task.spawn(function()
+        local ok, rows = pcall(function()
+            return remote:InvokeServer(key)
+        end)
+        if not ok or type(rows) ~= "table" or not boardLabel then return end
+        local topSpeed = string.find(key, "TopSpeed", 1, true) ~= nil
+        local lines = { "Records" }
+        for rank, row in rows do
+            local value = if topSpeed then FormatSpeed(row.Value) else FormatTime(row.Value)
+            table.insert(lines, `{rank}. {row.Name}  {value}`)
+        end
+        if #rows == 0 then table.insert(lines, "No times yet.") end
+        boardLabel.Text = table.concat(lines, "\n")
+    end)
+end
+
+local function RefreshHud()
+    local current = session
+    if not hud then return end
+    hud.Visible = current ~= nil
+    if not current then return end
+
+    local snapshot = LiveSession.GetSnapshot(current)
+    local settings = current.Settings
+    hudLabels.Speed.Text = FormatSpeed(snapshot.Speed)
+    hudLabels.Gear.Text = if snapshot.Gear == 0 then "N" else tostring(snapshot.Gear)
+    hudLabels.Rpm.Text = `{math.floor(snapshot.Rpm / 10 + 0.5) * 10} rpm`
+    if current.Phase == "Countdown" then
+        hudLabels.Big.Text = tostring(math.max(math.ceil(current.Countdown), 1))
+    elseif snapshot.Time - LiveSession.COUNTDOWN < 1 then
+        hudLabels.Big.Text = "GO"
+    else
+        hudLabels.Big.Text = resultText
+    end
+
+    if settings.Mode == "TimeTrial" then
+        local lines = { `Lap {snapshot.Lap}/{settings.Laps}   {FormatTime(snapshot.LapTime)}` }
+        if not snapshot.LapValid then table.insert(lines, "Off track: this lap won't count") end
+        for _, lap in serverLaps do
+            table.insert(lines, `Lap {lap.Lap}  {FormatTime(lap.Time)}{if lap.Valid then "" else "  (invalid)"}`)
+        end
+        table.insert(lines, `Best  {FormatTime(serverBest)}`)
+        hudLabels.Timing.Text = table.concat(lines, "\n")
+    elseif settings.Mode == "Drag" then
+        hudLabels.Timing.Text = `{FormatTime(if current.Phase == "Countdown" then 0 else current.State.Time - current.StartTime)}\n{string.format("%.0f", snapshot.Distance)} / {string.format("%.0f", current.Length)} m`
+    else
+        hudLabels.Timing.Text = `Top speed  {FormatSpeed(current.TopSpeed)}\n{string.format("%.2f", snapshot.Distance / 1000)} / 8.00 km`
+    end
+end
+
+local function OnEvent(event: any)
+    if type(event) ~= "table" then return end
+    if event.Kind == "Lap" and event.Lap then
+        table.insert(serverLaps, event.Lap)
+        if event.Lap.Valid and (serverBest == nil or event.Lap.Time < serverBest) then serverBest = event.Lap.Time end
+        resultText = `{FormatTime(event.Lap.Time)}{if event.PersonalBest then "  PB!" else ""}`
+        if event.PersonalBest then RefreshBoard() end
+    elseif event.Kind == "Finish" and event.Result then
+        local result = event.Result
+        if result.Mode == "Drag" then
+            resultText = `{string.format("%.3f", result.FinishTime or 0)} s @ {FormatSpeed(result.TrapSpeed or 0)}`
+        elseif result.Mode == "TopSpeed" then
+            resultText = `Top speed {FormatSpeed(result.TopSpeed or 0)}`
+        else
+            resultText = `Finished. Best {FormatTime(result.BestLap)}`
+        end
+        if event.PersonalBest then resultText ..= "  PB!" end
+        RefreshBoard()
+    elseif event.Kind == "Fail" then
+        resultText = tostring(event.Reason or "Session ended.")
+    end
+end
+
+--SESSION--
+
+-- The bench and the other panels cover the screen; they are put away while driving and come back after
+local function HideOtherGuis(hide: boolean)
+    if not hide then
+        for _, other in hiddenGuis do
+            other.Enabled = true
+        end
+        table.clear(hiddenGuis)
+        return
+    end
+    local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then return end
+    for _, other in playerGui:GetChildren() do
+        if other:IsA("ScreenGui") and other ~= gui and other.Enabled then
+            other.Enabled = false
+            table.insert(hiddenGuis, other)
+        end
+    end
+end
+
+local function ClearSession()
+    if myVehicle then myVehicle.Model:Destroy() end
+    myVehicle = nil
+    session = nil
+    placement = nil
+    table.clear(history)
+    BindDriving(false)
+    HideOtherGuis(false)
+    local camera = workspace.CurrentCamera
+    if camera then camera.CameraType = Enum.CameraType.Custom end
+    cameraFrame = nil
+end
+
+Stop = function()
+    local remote = stopRemote
+    ClearSession()
+    SetStatus("Left the track.")
+    if remote then task.spawn(function() pcall(function() remote:InvokeServer() end) end) end
+end
+
+local function Start()
+    local remote = startRemote
+    if not remote then return end
+    local settings = Settings()
+    local entrant = GetEntrant()
+    SetStatus("Starting...")
+
+    local sent = os.clock()
+    local ok, response = pcall(function()
+        return remote:InvokeServer(LiveRequest.FromSettings(entrant, settings))
+    end)
+    if not ok or type(response) ~= "table" or not response.Ok then
+        SetStatus(if ok and type(response) == "table" then tostring(response.Error) else "The server did not answer.", COLORS.Off)
+        return
+    end
+    latency = math.min((os.clock() - sent) / 2, 0.5)
+
+    -- Predict with what the server accepted
+    local predicted, problem = LiveSession.New(entrant, response.Settings)
+    if not predicted then
+        SetStatus(problem or "Could not start.", COLORS.Off)
+        return
+    end
+    ClearSession()
+    session = predicted
+    placement = TrackPlacement.ForMode(response.Settings.Mode, response.Settings.TrackId)
+    board = response.Board
+    serverLaps = {}
+    serverBest = nil
+    resultText = ""
+    controls = LiveSession.NewControls()
+    sequence = 0
+    lastDistance = 0
+    if placement then EnsureTrack(predicted.Track, placement) end
+
+    local vehicle = VehicleModelBuilder.Build(entrant.Vehicle.Parts :: any, nil, "MyVehicle")
+    vehicle.Model.Parent = WorldFolder()
+    myVehicle = vehicle
+    BindDriving(true)
+    HideOtherGuis(true)
+    if panel then panel.Visible = false end
+    SetStatus("Driving. X to leave.", COLORS.On)
+    RefreshBoard()
+end
+
+local function UpdateCamera(frame: CFrame, dt: number)
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    camera.CameraType = Enum.CameraType.Scriptable
+    local scale = TrackPlacement.STUDS_PER_METER
+    local eye = (frame * CFrame.new(0, CAMERA_UP * scale, CAMERA_BACK * scale)).Position
+    local target = (frame * CFrame.new(0, 0.8 * scale, -CAMERA_LOOK_AHEAD * scale)).Position
+    local wanted = CFrame.lookAt(eye, target)
+    local alpha = 1 - math.exp(-CAMERA_SMOOTHING * dt)
+    cameraFrame = if cameraFrame then cameraFrame:Lerp(wanted, alpha) else wanted
+    camera.CFrame = cameraFrame :: CFrame
+end
+
+local function OnRenderStep(dt: number)
+    local current = session
+    if current then
+        UpdateControls(dt)
+        LiveSession.SetControls(current, table.clone(controls))
+        LiveSession.Advance(current, dt)
+        LiveSession.TakeEvents(current) -- Times come from the server; the prediction's are not shown
+
+        local snapshot = LiveSession.GetSnapshot(current)
+        table.insert(history, { Clock = current.Clock, Distance = snapshot.Distance })
+        while #history > 0 and history[1].Clock < current.Clock - HISTORY_TIME do
+            table.remove(history, 1)
+        end
+
+        controlsTimer += dt
+        if controlsTimer >= CONTROLS_INTERVAL then
+            controlsTimer = 0
+            SendControls()
+        end
+
+        local where = placement
+        local vehicle = myVehicle
+        if where and vehicle then
+            local frame = FrameFor(current.Track, where, snapshot.Distance, snapshot.Lane)
+            VehicleModelBuilder.Place(vehicle, frame, snapshot.Distance - lastDistance)
+            lastDistance = snapshot.Distance
+            UpdateCamera(frame, dt)
+        end
+    end
+
+    local now = os.clock()
+    for _, other in others do
+        local snapshot = other.Snapshot
+        local vehicle = other.Vehicle
+        if not snapshot or not vehicle or not other.Track or not other.Placement then continue end
+        local running = snapshot[7] == 1
+        local target = snapshot[2] + (if running then snapshot[3] * (now - other.Arrival) else 0)
+        local alpha = 1 - math.exp(-OTHER_SMOOTHING * dt)
+        local shown = other.Shown + (target - other.Shown) * alpha
+        other.Lane += (snapshot[6] - other.Lane) * alpha
+        VehicleModelBuilder.Place(vehicle, FrameFor(other.Track :: TrackTypes.Track, other.Placement :: TrackPlacement.Placement, shown, other.Lane), shown - other.Shown)
+        other.Shown = shown
+    end
+
+    RefreshHud()
+end
+
+--GUI--
+
+local function OptionRow(parent: Instance, order: number, caption: string, key: string, onStep: (number) -> ())
+    local row = Instance.new("Frame")
+    row.BackgroundTransparency = 1
+    row.Size = UDim2.new(1, 0, 0, 28)
+    row.LayoutOrder = order
+    row.Parent = parent
+    local title = Label(row, caption, 14, COLORS.Muted)
+    title.Size = UDim2.new(0, 90, 1, 0)
+    local value = Label(row, "", 14, COLORS.Text)
+    value.Position = UDim2.new(0, 95, 0, 0)
+    value.Size = UDim2.new(1, -165, 1, 0)
+    value.TextTruncate = Enum.TextTruncate.AtEnd
+    optionLabels[key] = value
+    for index, direction in { -1, 1 } do
+        local button = Button(row, if direction < 0 then "<" else ">", COLORS.Track)
+        button.Size = UDim2.new(0, 28, 0, 28)
+        button.Position = UDim2.new(1, if index == 1 then -60 else -28, 0, 0)
+        button.Activated:Connect(function()
+            onStep(direction)
+            RefreshOptions()
+        end)
+    end
+end
+
+local function Cycle(index: number, count: number, direction: number, from: number?): number
+    local low = from or 1
+    return (index - low + direction) % (count - low + 1) + low
+end
+
+local function BuildGui(playerGui: PlayerGui)
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "LiveRacing"
+    screen.ResetOnSpawn = false
+    screen.Parent = playerGui
+    gui = screen
+
+    local frame = Panel(screen, "Panel", UDim2.new(0, 20, 0.5, -230), UDim2.fromOffset(420, 460))
+    frame.Visible = false
+    panel = frame
+    local title = Label(frame, "LIVE DRIVING", 20, COLORS.Accent, Enum.Font.GothamBlack)
+    title.LayoutOrder = 1
+    OptionRow(frame, 2, "Mode", "Mode", function(direction) modeIndex = Cycle(modeIndex, #MODES, direction) end)
+    OptionRow(frame, 3, "Track", "Track", function(direction) trackIndex = Cycle(trackIndex, #TrackConfig.CIRCUIT_ORDER, direction) end)
+    OptionRow(frame, 4, "Laps", "Laps", function(direction) laps = math.clamp(laps + direction, 1, LiveSession.MAX_LAPS) end)
+    OptionRow(frame, 5, "Gearbox", "Gearbox", function(direction) transmissionIndex = Cycle(transmissionIndex, #TRANSMISSIONS, direction) end)
+    OptionRow(frame, 6, "Vehicle", "Vehicle", function(direction) presetIndex = Cycle(presetIndex, #AssemblyConfig.PRESET_ORDER, direction, 0) end)
+
+    local start = Button(frame, "Drive", COLORS.On)
+    start.LayoutOrder = 7
+    start.Activated:Connect(function() task.spawn(Start) end)
+    local status = Label(frame, "Server times only. W/S pedals, Shift clutch, E/Q gears, A/D lane, X leave.", 13, COLORS.Muted)
+    status.LayoutOrder = 8
+    status.TextWrapped = true
+    status.Size = UDim2.new(1, 0, 0, 36)
+    statusLabel = status
+    local records = Label(frame, "", 13, COLORS.Text)
+    records.LayoutOrder = 9
+    records.TextYAlignment = Enum.TextYAlignment.Top
+    records.Size = UDim2.new(1, 0, 0, 180)
+    boardLabel = records
+
+    local overlay = Instance.new("Frame")
+    overlay.Name = "Hud"
+    overlay.BackgroundTransparency = 1
+    overlay.Size = UDim2.fromScale(1, 1)
+    overlay.Visible = false
+    overlay.Parent = screen
+    hud = overlay
+
+    local function HudLabel(key: string, size: number, position: UDim2, anchor: Vector2, alignment: Enum.TextXAlignment)
+        local label = Label(overlay, "", size, COLORS.Text, Enum.Font.GothamBold)
+        label.AnchorPoint = anchor
+        label.Position = position
+        label.Size = UDim2.new(0, 520, 0, size * 4)
+        label.TextXAlignment = alignment
+        label.TextYAlignment = Enum.TextYAlignment.Top
+        label.TextStrokeTransparency = 0.4
+        hudLabels[key] = label
+    end
+    HudLabel("Speed", 30, UDim2.new(1, -30, 1, -150), Vector2.new(1, 0), Enum.TextXAlignment.Right)
+    HudLabel("Gear", 56, UDim2.new(1, -30, 1, -230), Vector2.new(1, 0), Enum.TextXAlignment.Right)
+    HudLabel("Rpm", 20, UDim2.new(1, -30, 1, -105), Vector2.new(1, 0), Enum.TextXAlignment.Right)
+    HudLabel("Timing", 20, UDim2.new(0, 30, 0, 80), Vector2.new(0, 0), Enum.TextXAlignment.Left)
+    HudLabel("Big", 48, UDim2.new(0.5, 0, 0, 90), Vector2.new(0.5, 0), Enum.TextXAlignment.Center)
+    hudLabels.Timing.Size = UDim2.new(0, 520, 0, 400)
+
+    RefreshOptions()
+end
+
+--PUBLIC--
+
+-- The engine bench passes the build being worked on, like it does for the drag strip
+function LiveRaceController.SetBench(assembly: EngineTypes.EngineAssembly?, vehicle: VehiclePartTypes.VehicleAssembly, tune: EngineTypes.EcuTune?)
+    benchAssembly = assembly or AssemblyConfig.Presets.Stock
+    benchVehicle = vehicle
+    benchTune = tune
+    if gui then RefreshOptions() end
+end
+
+function LiveRaceController.IsDriving(): boolean
+    return session ~= nil
+end
+
+function LiveRaceController.Toggle()
+    if not panel then return end
+    panel.Visible = not panel.Visible
+end
+
+local function OnPanelKey(_actionName: string, inputState: Enum.UserInputState, _inputObject: InputObject): Enum.ContextActionResult
+    if inputState ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+    if UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+    LiveRaceController.Toggle()
+    return Enum.ContextActionResult.Sink
+end
+
+local init = false
+function LiveRaceController.Init()
+    if init then return end
+    init = true
+
+    BuildGui(Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui)
+    local remotes = ReplicatedStorage:WaitForChild("LiveRemotes", REMOTE_TIMEOUT)
+    if not remotes then
+        warn("LiveRaceController: the server's live driving remotes did not appear.")
+        return
+    end
+    startRemote = remotes:WaitForChild("LiveStart") :: RemoteFunction
+    stopRemote = remotes:WaitForChild("LiveStop") :: RemoteFunction
+    recordsRemote = remotes:WaitForChild("LiveRecords") :: RemoteFunction
+    controlsRemote = remotes:WaitForChild("LiveControls") :: UnreliableRemoteEvent
+    ;(remotes:WaitForChild("LiveSnapshots") :: UnreliableRemoteEvent).OnClientEvent:Connect(OnSnapshots)
+    ;(remotes:WaitForChild("LiveRoster") :: RemoteEvent).OnClientEvent:Connect(OnRoster)
+    ;(remotes:WaitForChild("LiveEvents") :: RemoteEvent).OnClientEvent:Connect(OnEvent)
+
+    ContextActionService:BindActionAtPriority("LivePanel", OnPanelKey, false, Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.L)
+    RunService.RenderStepped:Connect(OnRenderStep)
+end
+
+return LiveRaceController

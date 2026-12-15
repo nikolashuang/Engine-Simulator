@@ -12,10 +12,17 @@
     ForEngine picks a profile from the engine's layout and cylinder count, so each engine type
     has its own character (a V8 burble, a flat-4 thrum, a single's thump).
 
-    Assets are free Creator Store audio. Recordings of named real cars and rips from other
-    games were skipped.
-    - Car: "Car-Engine-Loop" by Roblox Resources (80317022777602)
-    - Motorcycle: "motorcycle sound inline 4" by wispofremorse (98812161953798), uploader says self-made
+    Assets are free Creator Store audio. Rips from other games were skipped; the bike loops
+    are uploads named after real bikes, which Nikolas asked for (2026-12-15).
+    - Car: "Inline 4 Exhaust Note (3)" by Excluzoo (123973192632019), a recorded inline-4 exhaust
+      with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
+    - Motorcycle (600 inline-4): "zx6r sound idle" by hopeicanredem11 (94272339716686)
+    - LiterInline4: "s1000rr idle" + high "s1000rr rev" by Scy_Logic (129062055878520,
+      82915762361351), matched to Nikolas's S1000RR reference
+    - LiterCrossplane4: "Yamaha R1 Idle" by cuteboyesan (114930818804675), mid "R1 Rev" by
+      cuteboyesan (117474155086057), high "2008 YZF R1 rev limiter" by BRUH250TH
+      (96438826696669, the held revs before the limiter)
+    - LiterV4: "Aprilia RSV4 SC Project GP 22 exhaust Idle" by ProGamersCh (134859099108795)
     - Single: "Single Cylinder Gasoline Engine Loop" by TerenceReltp (9887163390)
     - Twin: "V-Twin Engine" by Ticaillouxdu84 (134450001994587)
     - Inline3: "Inline 3" by Ticaillouxdu84 (97068832818102)
@@ -26,31 +33,31 @@
     - V12: "Custom V12 engine Sound - Marin" by vamytran78965 (137129870589080)
     - Flat4: "Flat 4" by Ticaillouxdu84 (89664275931619)
     - Flat6: "Flat 6 engine idle" by BRUH250TH (123462194218967)
-    Alternatives that also loaded in Studio: motorcycle 70831916950640, 109184135212677; car
-    6667206753; V8 8379048848 ("7.4l Big Block Cold Idle"); flat-4 108596303999486 ("Flat 4
-    Engine", higher revs); single 140589270861918 ("idle mx", drifts in pitch).
+    Alternatives that also loaded in Studio: bike 98812161953798 (the old inline-4 loop,
+    drifts 8% in pitch), 97294633148896 ("cbr600idle", steady 62 Hz); liter inline-4
+    113455862959472 ("idle zx10r"), 131390517646051 ("BMW S1000RR Idle"); car 80317022777602 (the old loop), 6667206753;
+    inline-4 115875419037886 ("LowRev Inline4 (4)", steady 143 Hz); V8 8379048848 ("7.4l Big
+    Block Cold Idle"); flat-4 108596303999486 ("Flat 4 Engine", higher revs); single
+    140589270861918 ("idle mx", drifts in pitch).
 
     Measurements (Studio, AudioPlayer:GetWaveformAsync at 4 kHz in 0.5 s windows):
     - RMS evens out loudness: Volume x RMS is about 0.04 for 4 cylinders or fewer, 0.045 for
-      6 and 0.05 for 8 or more, so bigger engines are a little louder. (Car 0.036, Motorcycle
-      0.052 were tuned by ear before.)
-    - Main tone (autocorrelation) is steady across each chosen clip, so none needs a PitchCurve.
+      6 and 0.05 for 8 or more and for bikes, so bigger engines are a little louder.
+    - Main tone (autocorrelation) is steady across each loop region, so none needs a PitchCurve.
       RecordedRpm starts from that tone as firing frequency (rpm = Hz x 120 / cylinders), then
-      lowered in pitch like the tuned Car loop (about 2-4x), keeping playback between about
-      0.2 at idle and 3.5 at the rev limit.
+      lowered about 2-4x for a deeper note, keeping playback between about 0.2 at idle and
+      3.5 at the rev limit.
 
-    Loop region: neither file is cut to loop cleanly, so EngineAudio crossfades between two
-    players over LoopStart..LoopEnd. The motorcycle clip has a louder blip at 7.1-7.3 s
-    (RMS 0.32 vs 0.26), so its region stops before it.
+    Loop region: the files are not cut to loop cleanly, so EngineAudio crossfades between two
+    players over LoopStart..LoopEnd.
 
-    Pitch drift: the motorcycle recording is not at a steady rpm. Its main tone (FFT of the
-    waveform in 0.4 s windows) rises from 382 Hz at 0.2 s to 412 Hz at 6.7 s, about 8%, so
-    each loop crept upward and then dropped at the seam. PitchCurve holds those measurements
-    relative to 400 Hz and EngineAudio divides each player's speed by it, so the pitch only
-    follows the simulated rpm.
+    PitchCurve (optional): measured pitch drift inside a recording, relative to RecordedRpm.
+    EngineAudio divides each player's speed by it, so the pitch only follows the simulated rpm.
+    None of the current loops needs one.
 
     Effects play beside the engine loop (see EngineAudio):
     - Starter: "starter motor crank sfx" by mineblock16745 (90593095023712); cranking 0-1.2 s, then silence
+    - MotorcycleStarter: "2017 ZX10r startup 2" by FL_baytop (98829599131109); 3.75 s of cranking
     - TurboWhistle: "Turbo_Whistle_Seamless_Loop" by 97_Ram (111129464864453)
     - BlowOff: "Blow Off Valve sound" by phorau (84204591480604)
     - GearShift: "Gear Shift Sound Effect" by swerrvo (1027457393)
@@ -59,6 +66,19 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Interpolation = require(ReplicatedStorage.Shared.Utilities.Interpolation)
+
+-- One looping recording: what the low (idle) loop and the optional High loop share
+export type LoopLayer = {
+    Asset: string,
+    RecordedRpm: number, -- (calibration) engine speed the loop represents at PlaybackSpeed 1
+    MinPlaybackSpeed: number,
+    MaxPlaybackSpeed: number,
+    Volume: number, -- At full load and the rev limit
+    LoopStart: number, -- s of clip time where the loop region starts
+    LoopEnd: number, -- s of clip time where the loop region ends
+    Crossfade: number, -- s of clip time the two players overlap at the seam
+    PitchCurve: Interpolation.Curve?,
+}
 
 export type SoundProfile = {
     Asset: string,
@@ -73,6 +93,13 @@ export type SoundProfile = {
     LoopStart: number, -- s of clip time where the loop region starts
     LoopEnd: number, -- s of clip time where the loop region ends
     Crossfade: number, -- s of clip time the two players overlap at the seam
+    Starter: EffectSound?, -- Starter motor heard with this engine; nil = Effects.Starter
+    Mid: LoopLayer?, -- Loop recorded at middle rpm, between the idle loop and High
+    MidBlendStart: number?, -- Fraction of the rev limit where Mid starts to come in (default 0.15)
+    MidBlendEnd: number?, -- ...and where it has fully taken over from the idle loop (default 0.35)
+    High: LoopLayer?, -- Loop recorded at high rpm, blended in as the engine revs
+    HighBlendStart: number?, -- Fraction of the rev limit where High starts to come in (default 0.35)
+    HighBlendEnd: number?, -- ...and where it has fully taken over (default 0.65)
     PitchCurve: Interpolation.Curve?, -- Pitch of the recording vs clip time (X s, Y relative to RecordedRpm); flattened on playback
 }
 
@@ -95,7 +122,7 @@ local function Profile(fields: { [string]: any }): SoundProfile
     local profile: { [string]: any } = {
         MinPlaybackSpeed = 0.1,
         MaxPlaybackSpeed = 4,
-        IdleVolumeFraction = 0.35,
+        IdleVolumeFraction = 0.65, -- (calibration) raised from 0.35: Nikolas found idle extremely quiet
         OverrunMuffleDb = -9,
         LowGainDb = 4, -- (calibration) deeper tone
         HighGainDb = -2, -- (calibration)
@@ -108,48 +135,148 @@ local function Profile(fields: { [string]: any }): SoundProfile
     return profile :: any
 end
 
+EngineSoundConfig.Effects = {
+    Starter = {
+        Name = "Starter",
+        Asset = "rbxassetid://90593095023712",
+        Volume = 0.15, -- (calibration) RMS 0.21
+        PlaybackSpeed = 1,
+        LoopStart = 0.1,
+        LoopEnd = 1.1, -- Cranking stops at 1.2 s
+        ReferenceRpm = 250, -- (calibration) typical cranking speed
+    } :: EffectSound,
+    MotorcycleStarter = {
+        Name = "Starter",
+        Asset = "rbxassetid://98829599131109",
+        Volume = 0.6, -- (calibration) RMS 0.05
+        PlaybackSpeed = 1,
+        LoopStart = 0.1,
+        LoopEnd = 3.65, -- Clip is 3.75 s of cranking, no catch
+        ReferenceRpm = 300, -- (calibration) typical cranking speed
+    } :: EffectSound,
+    TurboWhistle = {
+        Name = "TurboWhistle",
+        Asset = "rbxassetid://111129464864453",
+        Volume = 0.08, -- (calibration) RMS 0.30; at full shaft speed
+        PlaybackSpeed = 1, -- Scaled 0.5x at rest to 1.5x at the overspeed limit
+        LoopStart = 0,
+        LoopEnd = 3.41, -- Cut to loop by the uploader
+    } :: EffectSound,
+    BlowOff = {
+        Name = "BlowOff",
+        Asset = "rbxassetid://84204591480604",
+        Volume = 0.25, -- (calibration) peak RMS 0.16
+        PlaybackSpeed = 1,
+        Start = 0,
+        MinBoost = 30000, -- 0.3 bar of boost
+    } :: EffectSound,
+    GearShift = {
+        Name = "GearShift",
+        Asset = "rbxassetid://1027457393",
+        Volume = 0.3, -- (calibration) peak RMS 0.12
+        PlaybackSpeed = 1,
+        Start = 0,
+    } :: EffectSound,
+}
+
+-- A mid or high rpm loop; RecordedRpm is set so its pitch matches the loop below it where they blend
+local function UpperLayer(fields: { [string]: any }): LoopLayer
+    local layer: { [string]: any } = {
+        MinPlaybackSpeed = 0.1,
+        MaxPlaybackSpeed = 4,
+        LoopStart = 0.1,
+        Crossfade = 0.4,
+    }
+    for key, value in fields do
+        layer[key] = value
+    end
+    return layer :: any
+end
+
 EngineSoundConfig.Car = Profile({
-    Asset = "rbxassetid://80317022777602",
-    RecordedRpm = 3000, -- (calibration) raised from 2500 for a deeper note
-    Volume = 0.6, -- (calibration)
-    LoopEnd = 9.0, -- Clip is 9.17 s
+    Asset = "rbxassetid://123973192632019",
+    RecordedRpm = 3500, -- (calibration) tone 52 Hz (1560 rpm as fired)
+    Volume = 0.25, -- RMS 0.16
+    LoopEnd = 5.8, -- Clip is 5.93 s
 })
 
 EngineSoundConfig.Motorcycle = Profile({
-    Asset = "rbxassetid://98812161953798",
-    RecordedRpm = 8500, -- (calibration) raised from 6000: the bike sounded too high-pitched
-    Volume = 0.2, -- (calibration) about 1.4x the car's loudness after evening out the RMS
-    IdleVolumeFraction = 0.3,
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
+    Asset = "rbxassetid://94272339716686",
+    RecordedRpm = 4000, -- (calibration) tone 42 Hz (1260 rpm as fired, a real idle); 15000 rpm plays at 3.75x
+    Volume = 0.15, -- RMS 0.34
+    IdleVolumeFraction = 0.6,
     HighGainDb = -3, -- (calibration) less buzz
-    LoopEnd = 6.9, -- Clip is 7.61 s; stops before the blip at 7.1 s
-    PitchCurve = { -- Measured from the recording, relative to 400 Hz
-        { X = 0.2, Y = 0.956 },
-        { X = 0.7, Y = 0.969 },
-        { X = 1.2, Y = 0.990 },
-        { X = 1.7, Y = 1.002 },
-        { X = 2.2, Y = 0.999 },
-        { X = 2.7, Y = 0.993 },
-        { X = 3.2, Y = 0.993 },
-        { X = 3.7, Y = 1.000 },
-        { X = 4.2, Y = 1.005 },
-        { X = 4.7, Y = 1.012 },
-        { X = 5.2, Y = 1.017 },
-        { X = 5.7, Y = 1.022 },
-        { X = 6.2, Y = 1.025 },
-        { X = 6.7, Y = 1.030 },
-    },
+    LoopEnd = 6.9, -- Clip is 7.06 s
+})
+
+EngineSoundConfig.LiterInline4 = Profile({
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
+    Asset = "rbxassetid://129062055878520",
+    RecordedRpm = 4500, -- (calibration) tone 69 Hz
+    Volume = 0.17, -- RMS 0.30
+    IdleVolumeFraction = 0.6,
+    HighGainDb = -3,
+    LoopEnd = 4.9, -- Clip is 5.03 s
+    High = UpperLayer({
+        Asset = "rbxassetid://82915762361351",
+        RecordedRpm = 13750, -- Tone 211 Hz; 211 / 69 x 4500, so both loops agree on pitch
+        Volume = 0.12, -- RMS 0.42
+        LoopEnd = 4.0, -- Clip is 4.14 s
+    }),
+})
+
+EngineSoundConfig.LiterCrossplane4 = Profile({
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
+    Asset = "rbxassetid://114930818804675",
+    RecordedRpm = 4000, -- (calibration) tone 31-35 Hz, uneven like a crossplane's firing
+    Volume = 0.5, -- RMS 0.10
+    IdleVolumeFraction = 0.6,
+    HighGainDb = -3,
+    LoopStart = 3.6, -- Pitch settles after 3.5 s
+    LoopEnd = 6.85, -- Clip is 6.98 s
+    Crossfade = 0.3,
+    Mid = UpperLayer({
+        Asset = "rbxassetid://117474155086057",
+        RecordedRpm = 4250, -- Tone 68 Hz against the idle's 66 Hz, so the pitch carries over
+        Volume = 0.38, -- RMS 0.13
+        LoopEnd = 7.5, -- Clip is 7.64 s, steady throughout
+    }),
+    MidBlendStart = 0.12,
+    MidBlendEnd = 0.3,
+    HighBlendStart = 0.45,
+    HighBlendEnd = 0.7,
+    High = UpperLayer({
+        Asset = "rbxassetid://96438826696669",
+        RecordedRpm = 14250, -- Tone 235 Hz against the idle's 66 Hz (heard as 33 Hz, the crossplane's per-turn beat)
+        Volume = 0.08, -- RMS 0.63
+        LoopStart = 2.1, -- Revs climb until 2.0 s, then hold
+        LoopEnd = 4.4, -- Clip is 5.72 s; the limiter cuts in after 4.5 s
+    }),
+})
+
+EngineSoundConfig.LiterV4 = Profile({
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
+    Asset = "rbxassetid://134859099108795",
+    RecordedRpm = 4500, -- (calibration) tone 88 Hz
+    Volume = 0.23, -- RMS 0.22
+    IdleVolumeFraction = 0.6,
+    HighGainDb = -3,
+    LoopEnd = 9.6, -- Clip is 9.72 s
 })
 
 EngineSoundConfig.Single = Profile({
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
     Asset = "rbxassetid://9887163390",
     RecordedRpm = 5500, -- (calibration) tone 31 Hz (3700 rpm as fired)
     Volume = 0.33, -- RMS 0.12
-    IdleVolumeFraction = 0.3,
+    IdleVolumeFraction = 0.6,
     LoopEnd = 3.15, -- Clip is 3.28 s
     Crossfade = 0.3,
 })
 
 EngineSoundConfig.Twin = Profile({
+    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
     Asset = "rbxassetid://134450001994587",
     RecordedRpm = 3000, -- (calibration) tone 20.5 Hz (1230 rpm as fired)
     Volume = 0.17, -- RMS 0.24
@@ -216,42 +343,10 @@ EngineSoundConfig.Flat6 = Profile({
     LoopEnd = 4.15, -- Clip is 4.30 s
 })
 
-EngineSoundConfig.Effects = {
-    Starter = {
-        Name = "Starter",
-        Asset = "rbxassetid://90593095023712",
-        Volume = 0.15, -- (calibration) RMS 0.21
-        PlaybackSpeed = 1,
-        LoopStart = 0.1,
-        LoopEnd = 1.1, -- Cranking stops at 1.2 s
-        ReferenceRpm = 250, -- (calibration) typical cranking speed
-    } :: EffectSound,
-    TurboWhistle = {
-        Name = "TurboWhistle",
-        Asset = "rbxassetid://111129464864453",
-        Volume = 0.08, -- (calibration) RMS 0.30; at full shaft speed
-        PlaybackSpeed = 1, -- Scaled 0.5x at rest to 1.5x at the overspeed limit
-        LoopStart = 0,
-        LoopEnd = 3.41, -- Cut to loop by the uploader
-    } :: EffectSound,
-    BlowOff = {
-        Name = "BlowOff",
-        Asset = "rbxassetid://84204591480604",
-        Volume = 0.25, -- (calibration) peak RMS 0.16
-        PlaybackSpeed = 1,
-        Start = 0,
-        MinBoost = 30000, -- 0.3 bar of boost
-    } :: EffectSound,
-    GearShift = {
-        Name = "GearShift",
-        Asset = "rbxassetid://1027457393",
-        Volume = 0.3, -- (calibration) peak RMS 0.12
-        PlaybackSpeed = 1,
-        Start = 0,
-    } :: EffectSound,
-}
 
 --SELECTION--
+
+local LITER_BIKE_LITRES = 0.8 -- Four-cylinder bikes above this get the liter-bike sound
 
 local BY_LAYOUT: { [string]: { [number]: SoundProfile } } = {
     Inline = {
@@ -264,6 +359,7 @@ local BY_LAYOUT: { [string]: { [number]: SoundProfile } } = {
     },
     V = {
         [2] = EngineSoundConfig.Twin,
+        [4] = EngineSoundConfig.LiterV4,
         [6] = EngineSoundConfig.V6,
         [8] = EngineSoundConfig.V8,
         [10] = EngineSoundConfig.V10,
@@ -291,8 +387,12 @@ local function Nearest(profiles: { [number]: SoundProfile }, cylinderCount: numb
     return best
 end
 
-function EngineSoundConfig.ForEngine(vehicleKind: string, layout: string, cylinderCount: number): SoundProfile
-    if vehicleKind == "Motorcycle" and layout == "Inline" and cylinderCount == 4 then
+-- displacementLitres and crossplane only matter for four-cylinder bikes; leave them out otherwise
+function EngineSoundConfig.ForEngine(vehicleKind: string, layout: string, cylinderCount: number, displacementLitres: number?, crossplane: boolean?): SoundProfile
+    if vehicleKind == "Motorcycle" and cylinderCount == 4 then
+        if layout == "V" then return EngineSoundConfig.LiterV4 end
+        if crossplane then return EngineSoundConfig.LiterCrossplane4 end
+        if displacementLitres and displacementLitres > LITER_BIKE_LITRES then return EngineSoundConfig.LiterInline4 end
         return EngineSoundConfig.Motorcycle
     end
 

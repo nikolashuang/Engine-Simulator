@@ -13,6 +13,7 @@ type DynoRequest = DynoTypes.DynoRequest
 local DynoRequest = {}
 
 DynoRequest.SLOTS = { "Block", "Crankshaft", "Pistons", "ConnectingRods", "CylinderHead", "Camshaft", "Intake", "Exhaust", "Flywheel" }
+DynoRequest.OPTIONAL_SLOTS = { "Turbo" }
 DynoRequest.MAX_ID_LENGTH = 64
 DynoRequest.MAX_NAME_LENGTH = 40
 DynoRequest.DEFAULT_NAME = "Custom build"
@@ -40,6 +41,11 @@ local function SanitizeTune(raw: any): (EngineTypes.EcuTune?, string?)
     end
     if type(raw.KnockControl) ~= "boolean" then return nil, "Tune.KnockControl must be true or false." end
     if type(raw.OverrunFuelCut) ~= "boolean" then return nil, "Tune.OverrunFuelCut must be true or false." end
+    local boostTarget = raw.BoostTarget
+    if boostTarget == nil then boostTarget = EngineEcu.DEFAULT_TUNE.BoostTarget end
+    if not IsFiniteNumber(boostTarget) or boostTarget < 0 or boostTarget > EngineEcu.MAX_BOOST_TARGET then
+        return nil, `Tune.BoostTarget must be between 0 and {EngineEcu.MAX_BOOST_TARGET} Pa.`
+    end
 
     return {
         FuelGrade = raw.FuelGrade,
@@ -47,6 +53,7 @@ local function SanitizeTune(raw: any): (EngineTypes.EcuTune?, string?)
         WotLambda = raw.WotLambda,
         KnockControl = raw.KnockControl,
         OverrunFuelCut = raw.OverrunFuelCut,
+        BoostTarget = boostTarget,
     }, nil
 end
 
@@ -61,6 +68,14 @@ function DynoRequest.Sanitize(raw: any): (DynoRequest?, string?)
         local id = raw.Parts[slot]
         if type(id) ~= "string" or #id == 0 or #id > DynoRequest.MAX_ID_LENGTH then
             return nil, `Parts.{slot} must be a part id.`
+        end
+        parts[slot] = id
+    end
+    for _, slot in DynoRequest.OPTIONAL_SLOTS do
+        local id = raw.Parts[slot]
+        if id == nil then continue end
+        if type(id) ~= "string" or #id == 0 or #id > DynoRequest.MAX_ID_LENGTH then
+            return nil, `Parts.{slot} must be a part id or left out.`
         end
         parts[slot] = id
     end

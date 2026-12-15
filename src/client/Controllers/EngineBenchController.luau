@@ -30,18 +30,28 @@ local EngineWear = require(Shared.Simulation.Engine.EngineWear)
 local EngineValidation = require(Shared.Simulation.Engine.EngineValidation)
 local EngineAssembly = require(Shared.Simulation.Engine.EngineAssembly)
 local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
+local EngineCrank = require(Shared.Simulation.Engine.EngineCrank)
 local ComponentRegistry = require(Shared.Components.ComponentRegistry)
 local ComponentTypes = require(Shared.Components.ComponentTypes)
 local AssemblyConfig = require(Shared.Engine.AssemblyConfig)
 local VehicleSimulator = require(Shared.Simulation.Vehicle.VehicleSimulator)
 local VehicleTypes = require(Shared.Simulation.Vehicle.VehicleTypes)
-local VehicleConfig = require(Shared.Vehicle.VehicleConfig)
+local GearingConfig = require(Shared.Vehicle.GearingConfig)
+local VehicleAssemblyConfig = require(Shared.Vehicle.VehicleAssemblyConfig)
+local VehiclePartTypes = require(Shared.Simulation.Vehicle.VehiclePartTypes)
+local VehicleBuild = require(Shared.Simulation.Vehicle.VehicleBuild)
+local Drivetrain = require(Shared.Simulation.Vehicle.Drivetrain)
 local ReferenceEngineConfig = require(Shared.Engine.ReferenceEngineConfig)
 local Units = require(Shared.Utilities.Units)
 local DynoGraph = require(script.Parent.Parent.UI.DynoGraph)
 local Tachometer = require(script.Parent.Parent.UI.Tachometer)
 local Widgets = require(script.Parent.Parent.UI.Widgets)
 local DynoController = require(script.Parent.DynoController)
+local DragController = require(script.Parent.DragController)
+local GarageController = require(script.Parent.GarageController)
+local ProfileController = require(script.Parent.ProfileController)
+local MotorsportController = require(script.Parent.MotorsportController)
+local LiveRaceController = require(script.Parent.LiveRaceController)
 local EngineAudio = require(script.Parent.Parent.Audio.EngineAudio)
 local EngineSoundConfig = require(script.Parent.Parent.Audio.EngineSoundConfig)
 
@@ -59,9 +69,18 @@ local SLOT_TITLES: { [ComponentTypes.ComponentCategory]: string } = {
     Intake = "Intake",
     Exhaust = "Exhaust",
     Flywheel = "Flywheel",
+    Turbo = "Turbo",
 }
 
 local DESIGN_SIZE = Vector2.new(1480, 880)
+local PRESETS_PER_ROW = 4
+local PRESET_LABELS: { [string]: string } = {
+    Bike = "600",
+    LiterI4 = "HS I4",
+    LiterCP4 = "HS CP4",
+    LiterV4 = "HS V4",
+}
+local AMBIENT_PRESSURE = 101325 -- Pa, matches EngineSimulator.Environment
 local REV_LIMIT_STEP = 100
 local MAX_ISSUES_SHOWN = 4
 
@@ -71,7 +90,6 @@ local TACHOMETER_SIZE = 240 -- px
 local GAUGE_HEADROOM = 1.3 -- Gauge end as a multiple of mechanical max
 local OVER_REV_MARGIN_RPM = 300 -- Above the limiter by more than this, the wheels are driving the engine
 local LAUNCH_SPEED = 0.1 -- m/s, the launch timer starts once the vehicle moves faster than this
-local VEHICLE_ORDER = { "Hatchback", "Supersport" }
 
 -- Speed units the player can pick; the simulation stays in m/s
 local SPEED_UNITS = {
@@ -79,17 +97,28 @@ local SPEED_UNITS = {
     { Name = "mph", Convert = Units.MetersPerSecondToMilesPerHour, LaunchTarget = Units.MilesPerHourToMetersPerSecond(60), LaunchName = "0-60 mph" },
 }
 local KEY_THROTTLE_RATE = 4 -- Throttle travel per second when using W
+local CLUTCH_PRESS_RATE = 8 -- Pedal travel per second while Shift is held
+local CLUTCH_RELEASE_RATE = 2 -- Pedal travel per second after Shift is released (0.5 s to fully out)
+local GEARBOX_NAMES = {
+    Automatic = "Automatic (shifts itself)",
+    Sequential = "Sequential (E/Q, auto clutch)",
+    Manual = "Manual (Shift + E/Q, can stall)",
+}
 
 local EngineBenchController = {}
 
 local registry = ComponentRegistry.Default
 local config: EngineTypes.EngineConfiguration = ReferenceEngineConfig.Inline4_2000
 local currentAssembly: EngineTypes.EngineAssembly? = nil -- nil = hand-written reference engine
-local vehicleKey = "Hatchback"
-local vehicle: VehicleTypes.VehicleConfiguration = VehicleConfig.Hatchback
+local vehicleAssembly: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local vehicle: VehicleTypes.VehicleConfiguration = VehicleBuild.Build(vehicleAssembly, nil).Vehicle :: VehicleTypes.VehicleConfiguration
+local vehicleProblem: string? = nil -- Why the chosen vehicle cannot take this engine (the last good one is kept)
 local vehicleState = VehicleSimulator.NewState(config)
 local state = vehicleState.Engine
 local input = VehicleSimulator.NewInput()
+local clutchKeyHeld = false
+local clutchPedal: number? = nil -- nil = pedal up (automatic clutch, except in Manual)
+local transmissionMode: VehicleTypes.TransmissionMode = "Sequential"
 
 local gaugeMaxRpm = MIN_GAUGE_MAX_RPM
 local speedUnitIndex = 1
@@ -121,6 +150,10 @@ local speedLabel: TextLabel? = nil
 local driveInfoLabel: TextLabel? = nil
 local vehicleButton: TextButton? = nil
 local unitsButton: TextButton? = nil
+local gearboxButton: TextButton? = nil
+local gearsetButton: TextButton? = nil
+local finalDriveButton: TextButton? = nil
+local gearChartLabel: TextLabel? = nil
 local slotLabels: { [string]: TextLabel } = {}
 local revLimitLabel: TextLabel? = nil
 local outcomeLabel: TextLabel? = nil
@@ -323,24 +356,95 @@ end
 
 --DRIVING--
 
-local function RefreshDriveButtons()
-    if vehicleButton then vehicleButton.Text = `Vehicle: {vehicle.Name}` end
-    if unitsButton then unitsButton.Text = `Units: {SPEED_UNITS[speedUnitIndex].Name}  [U]` end
+local function OptionName(list: { any }, id: string): string
+    for _, option in list do
+        if option.Id == id then return option.Name end
+    end
+    return id
 end
 
-local function SetVehicle(key: string)
-    vehicleKey = key
-    vehicle = (VehicleConfig :: any)[key]
-    ResetEngine()
-    RefreshDriveButtons()
-    if engineVoice then
-        EngineAudio.SetProfile(engineVoice, if vehicle.Kind == "Motorcycle" then EngineSoundConfig.Motorcycle else EngineSoundConfig.Car)
+local function RefreshDriveButtons()
+    local options = GearingConfig.ForKind(vehicle.Kind)
+    if vehicleButton then vehicleButton.Text = `Vehicle: {vehicleAssembly.Name}  [V garage]` end
+    if unitsButton then unitsButton.Text = `Units: {SPEED_UNITS[speedUnitIndex].Name}  [U]` end
+    if gearboxButton then gearboxButton.Text = `Gearbox: {GEARBOX_NAMES[transmissionMode]}  [B]` end
+    if gearsetButton then gearsetButton.Text = OptionName(options.Gearsets, vehicleAssembly.GearsetId) end
+    if finalDriveButton then finalDriveButton.Text = `Final {OptionName(options.FinalDrives, vehicleAssembly.FinalDriveId)}` end
+    local label = gearChartLabel
+    if not label then return end
+    if vehicleProblem then
+        label.Text = `{vehicleProblem} (driving the last vehicle that fit)`
+        label.TextColor3 = COLORS.Off
+        return
     end
+    local unit = SPEED_UNITS[speedUnitIndex]
+    local rpm = config.Limits.RevLimitRpm
+    local parts = {}
+    for _, row in Drivetrain.GetGearChart(vehicle, rpm) do
+        table.insert(parts, string.format("%d: %d", row.Gear, math.floor(unit.Convert(row.SpeedAtRpm) + 0.5)))
+    end
+    label.Text = string.format("%.0f kg, %.0f%% rear. %s at %d rpm   ", vehicle.Mass, vehicle.StaticRearFraction * 100, unit.Name, rpm) .. table.concat(parts, "  ")
+    label.TextColor3 = COLORS.Muted
+end
+
+local function NotifyDragStrip()
+    DragController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
+    ProfileController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
+    MotorsportController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
+    LiveRaceController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
+end
+
+-- Builds the vehicle around the current engine; a vehicle the engine does not fit keeps the last good one
+local function RebuildVehicle()
+    local result = VehicleBuild.Build(vehicleAssembly, currentAssembly, registry)
+    local previousKind = vehicle.Kind
+    local built = result.Vehicle
+    if built then
+        vehicle = built
+        vehicleProblem = nil
+    else
+        local first = result.Issues[1]
+        vehicleProblem = if first then first.Message else "The vehicle cannot be built."
+    end
+    if vehicleState.Gear > #vehicle.Drivetrain.GearRatios then
+        vehicleState.Gear = #vehicle.Drivetrain.GearRatios
+    end
+    if vehicle.Kind ~= previousKind then
+        ResetEngine()
+    end
+    RefreshDriveButtons()
+    GarageController.Render(vehicleAssembly, result)
+    NotifyDragStrip()
+end
+
+local function SetVehicleAssembly(assembly: VehiclePartTypes.VehicleAssembly)
+    vehicleAssembly = assembly
+    RebuildVehicle()
+end
+
+local function CycleGearing(field: "GearsetId" | "FinalDriveId")
+    local options = GearingConfig.ForKind(vehicle.Kind)
+    local list: { any } = if field == "GearsetId" then options.Gearsets else options.FinalDrives
+    local current = 1
+    for position, option in list do
+        if option.Id == (vehicleAssembly :: any)[field] then current = position end
+    end
+    local nextId = list[current % #list + 1].Id
+    SetVehicleAssembly(if field == "GearsetId" then VehicleBuild.WithGearing(vehicleAssembly, nextId) else VehicleBuild.WithGearing(vehicleAssembly, nil, nextId))
+end
+
+local function CycleGearset()
+    CycleGearing("GearsetId")
+end
+
+local function CycleFinalDrive()
+    CycleGearing("FinalDriveId")
 end
 
 local function CycleVehicle()
-    local index = table.find(VEHICLE_ORDER, vehicleKey) or 1
-    SetVehicle(VEHICLE_ORDER[index % #VEHICLE_ORDER + 1])
+    local order = VehicleAssemblyConfig.PRESET_ORDER
+    local index = table.find(order, vehicleAssembly.Name) or 0
+    SetVehicleAssembly((VehicleAssemblyConfig.Presets :: any)[order[index % #order + 1]])
 end
 
 local function ToggleSpeedUnits()
@@ -350,7 +454,22 @@ local function ToggleSpeedUnits()
 end
 
 local function Shift(direction: number)
-    VehicleSimulator.Shift(vehicle, vehicleState, direction)
+    if VehicleSimulator.Shift(vehicle, vehicleState, direction) and engineVoice then
+        EngineAudio.PlayShift(engineVoice)
+    end
+end
+
+-- E/Q: a Manual gearbox only changes gear with the clutch pedal down
+local function ShiftByHand(direction: number)
+    if not VehicleSimulator.CanShiftByHand(transmissionMode, clutchPedal) then return end
+    Shift(direction)
+end
+
+local function CycleGearbox()
+    local modes = VehicleSimulator.TRANSMISSION_MODES
+    local index = table.find(modes, transmissionMode) or 0
+    transmissionMode = modes[index % #modes + 1]
+    RefreshDriveButtons()
 end
 
 -- Times from pulling away to the launch target speed of the selected units
@@ -383,7 +502,9 @@ local function ShowAssemblyResult(result: EngineTypes.AssemblyResult?)
     for category, label in slotLabels do
         local id = if assembly then (assembly.Parts :: any)[category] else nil
         local definition = if id then ComponentRegistry.Get(registry, id) else nil
-        label.Text = if definition then (definition :: any).Name else "reference (typed-in)"
+        label.Text = if definition then (definition :: any).Name
+            elseif assembly and ComponentRegistry.OPTIONAL_CATEGORIES[category] then "none (naturally aspirated)"
+            else "reference (typed-in)"
     end
 
     if revLimitLabel then
@@ -408,9 +529,20 @@ local function ShowAssemblyResult(result: EngineTypes.AssemblyResult?)
     outcomeLabel.TextColor3 = OUTCOME_COLORS[result.Outcome]
 
     local derived = result.Derived
-    derivedLabel.Text = if derived
-        then string.format("%.0f cc  CR %.2f  piston-head %.1f mm\nmech. max %d rpm (%s)", Units.CubicMetersToCc(derived.Displacement), derived.CompressionRatio, derived.PistonToHeadClearance * 1000, math.floor(derived.MechanicalMaxRpm), derived.MechanicalLimitedBy)
-        else ""
+    local text = ""
+    if derived then
+        text = string.format("%.0f cc  CR %.2f  piston-head %.1f mm\nmech. max %d rpm (%s)", Units.CubicMetersToCc(derived.Displacement), derived.CompressionRatio, derived.PistonToHeadClearance * 1000, math.floor(derived.MechanicalMaxRpm), derived.MechanicalLimitedBy)
+        local built = result.Config
+        if built then
+            -- Free shaking at the rev limit: what the frame and the rider feel, not power
+            local revLimit = built.Limits.RevLimitRpm
+            local primary, secondary, rocking, secondaryRocking, inertiaTorque = EngineCrank.GetShaking(built, revLimit)
+            text ..= string.format("\n%s %s%d, fires %s\nshake @ limit: %.1f kN, rock %.2f kN·m, inertia torque %.0f N·m",
+                string.lower(built.Crank.Arrangement), if built.Layout == "V" then "V" else "I", built.CylinderCount,
+                table.concat(derived.FiringIntervals, "-"), (primary + secondary) / 1000, (rocking + secondaryRocking) / 1000, inertiaTorque)
+        end
+    end
+    derivedLabel.Text = text
 
     local lines = {}
     for _, issue in result.Issues do
@@ -429,6 +561,7 @@ local function SetAssembly(assembly: EngineTypes.EngineAssembly)
     if result.Config then
         ApplyConfig(result.Config)
     end
+    RebuildVehicle()
     ShowAssemblyResult(result)
 end
 
@@ -436,6 +569,7 @@ local function SelectReference()
     currentAssembly = nil
     DynoController.SetAssembly(nil)
     ApplyConfig(ReferenceEngineConfig.Inline4_2000)
+    RebuildVehicle()
     ShowAssemblyResult(nil)
 end
 
@@ -445,17 +579,17 @@ local function CyclePart(category: ComponentTypes.ComponentCategory, direction: 
     local options = ComponentRegistry.GetCategory(registry, category)
     if #options == 0 then return end
 
-    local currentId = (assembly.Parts :: any)[category]
-    local index = 0
-    for i, definition in options do
-        if (definition :: any).Id == currentId then
-            index = i
-            break
-        end
+    -- Optional parts cycle through "none" as well
+    local ids: { string | false } = {}
+    if ComponentRegistry.OPTIONAL_CATEGORIES[category] then table.insert(ids, false) end
+    for _, definition in options do
+        table.insert(ids, (definition :: any).Id)
     end
 
-    local nextIndex = (index - 1 + direction) % #options + 1
-    SetAssembly(EngineAssembly.ReplacePart(assembly, category, (options[nextIndex] :: any).Id))
+    local currentId = (assembly.Parts :: any)[category] or false
+    local index = table.find(ids, currentId) or 1
+    local nextId = ids[(index - 1 + direction) % #ids + 1]
+    SetAssembly(EngineAssembly.ReplacePart(assembly, category, if nextId then nextId else nil))
 end
 
 local function StepRevLimit(direction: number)
@@ -474,36 +608,41 @@ local function SmallButton(parent: Instance, text: string, size: UDim2, position
 end
 
 local function BuildAssemblyPanel(root: Instance)
-    local panel = Panel(root, "Build", UDim2.fromOffset(12, 12), UDim2.fromOffset(290, 576))
+    local panel = Panel(root, "Build", UDim2.fromOffset(12, 12), UDim2.fromOffset(290, 650))
 
     local heading = Label(panel, "Engine build", 18, COLORS.Text, Enum.Font.GothamBold)
     heading.LayoutOrder = 1
-
-    local presets = Instance.new("Frame")
-    presets.BackgroundTransparency = 1
-    presets.Size = UDim2.new(1, 0, 0, 26)
-    presets.LayoutOrder = 2
-    presets.Parent = panel
-    local presetLayout = Instance.new("UIListLayout")
-    presetLayout.FillDirection = Enum.FillDirection.Horizontal
-    presetLayout.Padding = UDim.new(0, 4)
-    presetLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    presetLayout.Parent = presets
 
     local presetNames = { "Ref" }
     for _, key in AssemblyConfig.PRESET_ORDER do
         table.insert(presetNames, key)
     end
-    local presetWidth = (266 - 4 * (#presetNames - 1)) / #presetNames
+    local rows = math.ceil(#presetNames / PRESETS_PER_ROW)
+
+    local presets = Instance.new("Frame")
+    presets.BackgroundTransparency = 1
+    presets.Size = UDim2.new(1, 0, 0, rows * 26 + (rows - 1) * 4)
+    presets.LayoutOrder = 2
+    presets.Parent = panel
+    local presetLayout = Instance.new("UIGridLayout")
+    presetLayout.CellSize = UDim2.fromOffset((266 - 4 * (PRESETS_PER_ROW - 1)) / PRESETS_PER_ROW, 26)
+    presetLayout.CellPadding = UDim2.fromOffset(4, 4)
+    presetLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    presetLayout.Parent = presets
+
     for order, key in presetNames do
-        local button = Button(presets, key, COLORS.Track)
+        local button = Button(presets, PRESET_LABELS[key] or key, COLORS.Track)
         button.TextSize = 12
-        button.Size = UDim2.fromOffset(presetWidth, 26)
         button.LayoutOrder = order
         button.Activated:Connect(function()
-            local wantedVehicle = if key == "Bike" then "Supersport" else "Hatchback"
-            if wantedVehicle ~= vehicleKey then
-                SetVehicle(wantedVehicle)
+            -- A bike engine only fits its own frame; car engines go back in the hatchback
+            local target = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
+            if VehicleAssemblyConfig.IsBikeEngine(key) then
+                if vehicleAssembly.Parts.Chassis ~= target.Parts.Chassis then
+                    vehicleAssembly = target
+                end
+            elseif vehicle.Kind == "Motorcycle" then
+                vehicleAssembly = target
             end
             if key == "Ref" then
                 SelectReference()
@@ -550,7 +689,7 @@ local function BuildAssemblyPanel(root: Instance)
 
     local derived = Label(panel, "", 11, COLORS.Muted)
     derived.TextWrapped = true
-    derived.Size = UDim2.new(1, 0, 0, 30)
+    derived.Size = UDim2.new(1, 0, 0, 58)
     derived.LayoutOrder = 32
     derivedLabel = derived
 
@@ -626,10 +765,17 @@ local function BuildGui(playerGui: PlayerGui)
     reset.LayoutOrder = 21
     reset.Activated:Connect(ResetEngine)
 
-    local hints = Label(controls, "Start: ignition on, hold R until it fires. W throttle, S brake, E/Q shift up/down.", 12, COLORS.Muted)
+    local hints = Label(controls, "Start: ignition on, hold R until it fires. W throttle, S brake, E/Q shift up/down, hold Shift for the clutch pedal, B gearbox mode.", 12, COLORS.Muted)
     hints.TextWrapped = true
     hints.Size = UDim2.new(1, 0, 0, 34)
     hints.LayoutOrder = 22
+
+    local gearboxToggle = Button(controls, "", COLORS.Track)
+    gearboxToggle.TextSize = 12
+    gearboxToggle.TextTruncate = Enum.TextTruncate.AtEnd
+    gearboxToggle.LayoutOrder = 23
+    gearboxToggle.Activated:Connect(CycleGearbox)
+    gearboxButton = gearboxToggle
 
     local speedText = Label(controls, "", 30, COLORS.Text, Enum.Font.GothamBlack)
     speedText.LayoutOrder = 30
@@ -660,6 +806,33 @@ local function BuildGui(playerGui: PlayerGui)
     unitsToggle.Position = UDim2.fromScale(0.62, 0)
     unitsToggle.Activated:Connect(ToggleSpeedUnits)
     unitsButton = unitsToggle
+
+    local gearingButtons = Instance.new("Frame")
+    gearingButtons.BackgroundTransparency = 1
+    gearingButtons.Size = UDim2.new(1, 0, 0, 28)
+    gearingButtons.LayoutOrder = 33
+    gearingButtons.Parent = controls
+
+    local gearsetToggle = Button(gearingButtons, "", COLORS.Track)
+    gearsetToggle.TextSize = 12
+    gearsetToggle.TextTruncate = Enum.TextTruncate.AtEnd
+    gearsetToggle.Size = UDim2.new(0.58, -4, 1, 0)
+    gearsetToggle.Activated:Connect(CycleGearset)
+    gearsetButton = gearsetToggle
+
+    local finalDriveToggle = Button(gearingButtons, "", COLORS.Track)
+    finalDriveToggle.TextSize = 12
+    finalDriveToggle.TextTruncate = Enum.TextTruncate.AtEnd
+    finalDriveToggle.Size = UDim2.new(0.42, 0, 1, 0)
+    finalDriveToggle.Position = UDim2.fromScale(0.58, 0)
+    finalDriveToggle.Activated:Connect(CycleFinalDrive)
+    finalDriveButton = finalDriveToggle
+
+    local gearChart = Label(controls, "", 11, COLORS.Muted)
+    gearChart.TextWrapped = true
+    gearChart.Size = UDim2.new(1, 0, 0, 28)
+    gearChart.LayoutOrder = 34
+    gearChartLabel = gearChart
 
     -- Live readouts
     local live = Panel(root, "Live", UDim2.fromOffset(606, 12), UDim2.fromOffset(280, 576))
@@ -710,7 +883,7 @@ local function BuildGui(playerGui: PlayerGui)
         { "LossTorque", "Friction + pumping" },
         { "LoadTorque", "Load (clutch / dyno)" },
         { "NetTorque", "Net torque" },
-        { "ManifoldPressure", "Manifold pressure" },
+        { "ManifoldPressure", "Manifold / boost" },
         { "AirFlow", "Air flow" },
         { "FuelFlow", "Fuel flow" },
         { "FuelUsed", "Fuel used (since reset)" },
@@ -720,6 +893,8 @@ local function BuildGui(playerGui: PlayerGui)
         { "PistonSpeed", "Mean piston speed" },
         { "Ecu", "Spark / lambda" },
         { "Condition", "Engine condition" },
+        { "Clutch", "Clutch temp / pedal" },
+        { "Tyre", "Tyre slip / axle load F-R" },
     } do
         Readout(readoutList, #readoutList:GetChildren(), entry[1], entry[2])
     end
@@ -819,7 +994,13 @@ local function UpdateReadouts()
     local engagedGear = vehicleState.Gear > 0 and vehicleState.ShiftTimer == 0
     readouts.LoadTorque.Text = string.format("%.1f N·m", if engagedGear then vehicleState.ClutchTorque else input.DynoLoadTorque)
     readouts.NetTorque.Text = string.format("%.1f N·m", state.NetTorque)
-    readouts.ManifoldPressure.Text = string.format("%.1f kPa", state.ManifoldPressure / 1000)
+    if config.ForcedInduction then
+        local boost = state.ManifoldPressure - AMBIENT_PRESSURE
+        local boostText = if SPEED_UNITS[speedUnitIndex].Name == "mph" then string.format("%+.1f psi", Units.PascalsToPsi(boost)) else string.format("%+.2f bar", Units.PascalsToBar(boost))
+        readouts.ManifoldPressure.Text = `{boostText} ({string.format("%.0fk", state.TurboSpeed * 30 / math.pi / 1000)} rpm)`
+    else
+        readouts.ManifoldPressure.Text = string.format("%.1f kPa", state.ManifoldPressure / 1000)
+    end
     readouts.AirFlow.Text = string.format("%.1f g/s", Units.KilogramsPerSecondToGramsPerSecond(state.AirMassFlow))
     readouts.FuelFlow.Text = string.format("%.2f g/s", Units.KilogramsPerSecondToGramsPerSecond(state.FuelMassFlow))
     local fuelDensity = config.Fuel.Density
@@ -856,6 +1037,18 @@ local function UpdateReadouts()
         readouts.Condition.TextColor3 = if condition < 0.5 then COLORS.Off elseif condition < 0.9995 then COLORS.Accent else COLORS.Text
     end
 
+    local pedal = input.ClutchPedal
+    local clutchTemperature = Temperature(vehicleState.ClutchTemperature)
+    readouts.Clutch.Text = if pedal then string.format("%s / pedal %d%%", clutchTemperature, pedal * 100) else `{clutchTemperature} / auto`
+    readouts.Clutch.TextColor3 = if vehicleState.ClutchTemperature > vehicle.Drivetrain.ClutchFadeStartTemperature then COLORS.Off else COLORS.Text
+
+    local tyreState = if vehicleState.FrontLocked or vehicleState.RearLocked then "LOCKED"
+        elseif vehicleState.TyreSliding then string.format("%.0f%% spin", vehicleState.SlipRatio * 100)
+        else "grip"
+    local totalLoad = vehicleState.FrontLoad + vehicleState.RearLoad
+    readouts.Tyre.Text = if totalLoad > 0 then string.format("%s / %.0f-%.0f%%", tyreState, vehicleState.FrontLoad / totalLoad * 100, vehicleState.RearLoad / totalLoad * 100) else tyreState
+    readouts.Tyre.TextColor3 = if tyreState ~= "grip" then COLORS.Off else COLORS.Text
+
     if graph then DynoGraph.SetMarker(graph, rpm) end
 
     local unit = SPEED_UNITS[speedUnitIndex]
@@ -891,12 +1084,30 @@ local function OnHeartbeat(frameTime: number)
     keyThrottle = math.clamp(keyThrottle + math.sign(target - keyThrottle) * KEY_THROTTLE_RATE * frameTime, 0, 1)
     input.Throttle = math.max(sliderThrottle, keyThrottle)
 
+    -- Clutch pedal: pressed while Shift is held, eased out after release, then back to the automatic clutch
+    -- (a Manual gearbox has none, so the released pedal stays fully in)
+    if clutchKeyHeld then
+        clutchPedal = math.min((clutchPedal or 0) + CLUTCH_PRESS_RATE * frameTime, 1)
+    elseif clutchPedal then
+        local released = clutchPedal - CLUTCH_RELEASE_RATE * frameTime
+        clutchPedal = if released > 0 then released else nil
+    end
+    input.ClutchPedal = VehicleSimulator.GetPedalForMode(transmissionMode, clutchPedal)
+
+    if transmissionMode == "Automatic" and not clutchPedal then
+        local direction = VehicleSimulator.GetAutomaticShiftDirection(vehicle, config, vehicleState, input.Throttle)
+        if direction ~= 0 then Shift(direction) end
+    end
+
     VehicleSimulator.Advance(vehicle, config, vehicleState, input, frameTime)
     UpdateLaunchTimer()
     UpdateReadouts()
     if tachometer then Tachometer.Update(tachometer, state.Rpm, frameTime) end
 
     if engineVoice then
+        -- Returns at once unless the engine or vehicle kind changed
+        EngineAudio.SetProfile(engineVoice, EngineSoundConfig.ForEngine(vehicle.Kind, config.Layout, config.CylinderCount, EngineGeometry.GetDisplacement(config) * 1000, config.Crank.Arrangement == "Crossplane"))
+        local turbo = config.ForcedInduction
         EngineAudio.Update(engineVoice, {
             Rpm = state.Rpm,
             -- The limiter cuts fuel on and off faster than the ear hears; treat it as running
@@ -904,6 +1115,10 @@ local function OnHeartbeat(frameTime: number)
             -- Exhaust loudness follows the charge in each cylinder, which follows manifold pressure
             LoadFraction = (state.ManifoldPressure / 101325 - IDLE_MANIFOLD_FRACTION) / (1 - IDLE_MANIFOLD_FRACTION),
             MaxRpm = config.Limits.RevLimitRpm,
+            StarterEngaged = input.StarterEngaged,
+            Throttle = input.Throttle,
+            TurboSpeedFraction = if turbo then state.TurboSpeed / turbo.MaxShaftSpeed else nil,
+            BoostPressure = state.BoostPressure - AMBIENT_PRESSURE,
         }, frameTime)
     end
 end
@@ -925,11 +1140,15 @@ local function OnBenchKey(_actionName: string, inputState: Enum.UserInputState, 
     elseif key == Enum.KeyCode.T then
         if pressed then ResetEngine() end
     elseif key == Enum.KeyCode.E then
-        if pressed then Shift(1) end
+        if pressed then ShiftByHand(1) end
     elseif key == Enum.KeyCode.Q then
-        if pressed then Shift(-1) end
+        if pressed then ShiftByHand(-1) end
     elseif key == Enum.KeyCode.U then
         if pressed then ToggleSpeedUnits() end
+    elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift then
+        if pressed then clutchKeyHeld = true elseif released then clutchKeyHeld = false end
+    elseif key == Enum.KeyCode.B then
+        if pressed then CycleGearbox() end
     end
 
     return Enum.ContextActionResult.Sink
@@ -943,6 +1162,12 @@ function EngineBenchController.Init()
     local player = Players.LocalPlayer
     BuildGui(player:WaitForChild("PlayerGui") :: PlayerGui)
     RunDyno()
+    GarageController.SetChangeListener(SetVehicleAssembly)
+    ProfileController.SetLoadListeners(function(assembly: EngineTypes.EngineAssembly)
+        if assembly.Tune then DynoController.SetTune(assembly.Tune :: EngineTypes.EcuTune) end
+        SetAssembly(assembly)
+    end, SetVehicleAssembly)
+    RebuildVehicle()
     DynoController.SetTuneListener(function()
         local assembly = currentAssembly
         if assembly then SetAssembly(assembly) end
@@ -952,7 +1177,7 @@ function EngineBenchController.Init()
     EngineAudio.SetProfile(voice, EngineSoundConfig.Car)
     engineVoice = voice
 
-    ContextActionService:BindActionAtPriority("EngineBench", OnBenchKey, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.I, Enum.KeyCode.R, Enum.KeyCode.W, Enum.KeyCode.S, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.U, Enum.KeyCode.T)
+    ContextActionService:BindActionAtPriority("EngineBench", OnBenchKey, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.I, Enum.KeyCode.R, Enum.KeyCode.W, Enum.KeyCode.S, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.U, Enum.KeyCode.T, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.B)
     RunService.Heartbeat:Connect(OnHeartbeat)
 end
 

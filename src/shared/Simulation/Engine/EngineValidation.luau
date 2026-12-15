@@ -5,6 +5,7 @@
 -- Warning = it can run, but is outside the range the model or the hardware is comfortable with.
 
 local EngineTypes = require("./EngineTypes")
+local EngineCrank = require("./EngineCrank")
 local EngineGeometry = require("./EngineGeometry")
 local Interpolation = require("../../Utilities/Interpolation")
 
@@ -43,8 +44,14 @@ end
 local function ValidateGeometry(config: EngineConfiguration, issues: { ValidationIssue }): boolean
     local ok = true
 
-    if config.Layout ~= "Inline" then
-        AddIssue(issues, "Error", "UNSUPPORTED_LAYOUT", "Layout", `Layout "{config.Layout}" is not supported yet.`, "Use \"Inline\".")
+    if config.Layout ~= "Inline" and config.Layout ~= "V" then
+        AddIssue(issues, "Error", "UNSUPPORTED_LAYOUT", "Layout", `Layout "{config.Layout}" is not supported yet.`, "Use \"Inline\" or \"V\".")
+        ok = false
+    elseif config.Layout == "Inline" and config.BankAngle ~= 0 then
+        AddIssue(issues, "Error", "INVALID_BANK_ANGLE", "BankAngle", "An inline engine has no bank angle.", "Set BankAngle to 0.")
+        ok = false
+    elseif config.Layout == "V" and not (config.BankAngle > 0 and config.BankAngle < 180) then
+        AddIssue(issues, "Error", "INVALID_BANK_ANGLE", "BankAngle", "A V engine's bank angle must be between 0 and 180 degrees.")
         ok = false
     end
 
@@ -56,6 +63,14 @@ local function ValidateGeometry(config: EngineConfiguration, issues: { Validatio
     local count = config.CylinderCount
     if count ~= math.floor(count) or count < MIN_CYLINDERS or count > MAX_CYLINDERS then
         AddIssue(issues, "Error", "INVALID_CYLINDER_COUNT", "CylinderCount", `Cylinder count must be a whole number from {MIN_CYLINDERS} to {MAX_CYLINDERS}.`)
+        ok = false
+    end
+
+    if #config.Cylinders ~= count then
+        AddIssue(issues, "Error", "CYLINDER_PLACEMENT_MISMATCH", "Cylinders", `{#config.Cylinders} cylinders are placed for a {count}-cylinder engine.`)
+        ok = false
+    elseif not EngineCrank.SolveFiringAngles(config.Cylinders, config.Crank.FiringOrder) then
+        AddIssue(issues, "Error", "FIRING_ORDER_IMPOSSIBLE", "Crank.FiringOrder", "No cam phasing fires the cylinders in this order within one cycle.", "List every cylinder once, starting with 1, in an order the crank allows.")
         ok = false
     end
 

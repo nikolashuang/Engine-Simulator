@@ -27,11 +27,13 @@ local CATEGORIES: { ComponentCategory } = {
     "Intake",
     "Exhaust",
     "Flywheel",
+    "Turbo",
 }
 
 local ComponentRegistry = {}
 
 ComponentRegistry.CATEGORIES = table.freeze(CATEGORIES)
+ComponentRegistry.OPTIONAL_CATEGORIES = table.freeze({ Turbo = true } :: { [string]: boolean })
 
 -- Builds a registry from any list, so tests can register edge-case parts without touching the catalogue
 function ComponentRegistry.Build(definitions: { ComponentDefinition }): Registry
@@ -121,6 +123,10 @@ end
 
 function ComponentRegistry.GetFlywheel(registry: Registry, id: string): ComponentTypes.FlywheelDefinition?
     return GetTyped(registry, id, "Flywheel")
+end
+
+function ComponentRegistry.GetTurbo(registry: Registry, id: string): ComponentTypes.TurboDefinition?
+    return GetTyped(registry, id, "Turbo")
 end
 
 return ComponentRegistry

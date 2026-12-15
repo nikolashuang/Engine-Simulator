@@ -114,7 +114,7 @@ function EnginePerformance.Evaluate(config: EngineConfiguration, point: Operatin
     --AIRFLOW--
     local volumetricEfficiency = Interpolation.EvaluateCurve(config.VolumetricEfficiency, rpm)
     local airDensity = EnginePerformance.GetAirDensity(point.ManifoldPressure, point.IntakeTemperature)
-    local exhaustPressure = EnginePerformance.GetExhaustPressure(config, rpm, point.AmbientPressure, point.ManifoldPressure)
+    local exhaustPressure = point.ExhaustPressure or EnginePerformance.GetExhaustPressure(config, rpm, point.AmbientPressure, point.ManifoldPressure)
     local chargeFactor = EnginePerformance.GetPartLoadChargeFactor(config, point.AmbientPressure, point.ManifoldPressure, exhaustPressure)
     local airMassPerCycle = volumetricEfficiency * chargeFactor * airDensity * displacement -- kg, whole engine
     local cyclesPerSecond = rpm / 60 / REVOLUTIONS_PER_CYCLE
@@ -170,6 +170,7 @@ function EnginePerformance.Evaluate(config: EngineConfiguration, point: Operatin
 
     return {
         Rpm = rpm,
+        ManifoldPressure = point.ManifoldPressure,
         AngularVelocity = angularVelocity,
         MeanPistonSpeed = meanPistonSpeed,
 

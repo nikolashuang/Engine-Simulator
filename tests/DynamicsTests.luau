@@ -27,9 +27,7 @@ end
 -- Engine already turning at rpm with ignition on, as if it had just been started
 local function Running(config: EngineConfiguration, rpm: number): (EngineState, EngineInput)
     local state = EngineSimulator.NewState(config)
-    state.AngularVelocity = rpm * 2 * math.pi / 60
-    state.Rpm = rpm
-    state.IsRunning = true
+    EngineSimulator.SetRunning(config, state, rpm)
     local input = EngineSimulator.NewInput()
     input.IgnitionOn = true
     return state, input

@@ -42,6 +42,7 @@ local HISTORY_SIZE = 8 -- Matches DynoSession.HISTORY_SIZE on the server
 local REMOTE_TIMEOUT = 10 -- s to wait for the server's remote at start
 local SPARK_STEP = 1 -- deg
 local LAMBDA_STEP = 0.02
+local BOOST_STEP = 10000 -- Pa (0.1 bar)
 local VISIBLE_HISTORY_ROWS = 5 -- The rest scroll
 
 local SEVERITY_COLORS: { [EngineTypes.ValidationSeverity]: Color3 } = {
@@ -166,9 +167,10 @@ local function RenderStats(a: DynoRun?, b: DynoRun?)
     Cell("B - A", COLORS.Text, true)
 
     Row("Outcome", function(run) return run.Outcome end)
-    Row("Displacement / CR", function(run)
+    Row("Disp. / CR / boost", function(run)
         if not run.HasCurve then return "-" end
-        return string.format("%.0f cc / %.2f", Units.CubicMetersToCc(run.Displacement), run.CompressionRatio)
+        local boost = if run.PeakBoost > 1000 then string.format(" / %+.2f bar", Units.PascalsToBar(run.PeakBoost)) else ""
+        return string.format("%.0f cc / %.2f%s", Units.CubicMetersToCc(run.Displacement), run.CompressionRatio, boost)
     end)
     Row("Peak torque", function(run)
         if not run.HasCurve then return "-" end
@@ -191,7 +193,8 @@ local function RenderStats(a: DynoRun?, b: DynoRun?)
     Row("Tune", function(run)
         local fuel = FuelConfig.Get(run.Tune.FuelGrade)
         local octane = if fuel then tostring(fuel.Octane) else "?"
-        return string.format("%s AKI, %+.0f°, λ %.2f%s", octane, run.Tune.SparkOffset, run.Tune.WotLambda, if run.Tune.KnockControl then "" else ", no KC")
+        local boost = if run.Parts.Turbo then string.format(", %.1f bar", Units.PascalsToBar(run.Tune.BoostTarget or 0)) else ""
+        return string.format("%s AKI, %+.0f°, λ %.2f%s%s", octane, run.Tune.SparkOffset, run.Tune.WotLambda, boost, if run.Tune.KnockControl then "" else ", no KC")
     end)
 end
 
@@ -384,6 +387,8 @@ local function RenderTune()
     Set("Lambda", string.format("Full-load lambda: %.2f (AFR %.1f)", tune.WotLambda, tune.WotLambda * (if fuel then fuel.StoichiometricAfr else 14.7)))
     Set("Knock", `Knock control: {if tune.KnockControl then "on" else "OFF"}`)
     Set("Overrun", `Overrun fuel cut: {if tune.OverrunFuelCut then "on" else "off"}`)
+    local boost = tune.BoostTarget or 0
+    Set("Boost", string.format("Boost target: %.1f bar (%.1f psi)", Units.PascalsToBar(boost), Units.PascalsToPsi(boost)))
 end
 
 local function ChangeTune(change: (EngineTypes.EcuTune) -> ())
@@ -391,6 +396,7 @@ local function ChangeTune(change: (EngineTypes.EcuTune) -> ())
     change(tune)
     tune.SparkOffset = math.clamp(tune.SparkOffset, -EngineAssembly.MAX_SPARK_OFFSET, EngineAssembly.MAX_SPARK_OFFSET)
     tune.WotLambda = math.clamp(math.floor(tune.WotLambda * 100 + 0.5) / 100, EngineAssembly.WOT_LAMBDA_MIN, EngineAssembly.WOT_LAMBDA_MAX)
+    tune.BoostTarget = math.clamp(tune.BoostTarget or 0, 0, EngineEcu.MAX_BOOST_TARGET)
     currentTune = tune
     RenderTune()
     if tuneListener then tuneListener(table.clone(tune)) end
@@ -406,6 +412,15 @@ end
 
 function DynoController.GetTune(): EngineTypes.EcuTune
     return table.clone(currentTune)
+end
+
+-- Loading a saved build brings its tune with it
+function DynoController.SetTune(newTune: EngineTypes.EcuTune)
+    ChangeTune(function(tune)
+        for key, value in newTune :: any do
+            (tune :: any)[key] = value
+        end
+    end)
 end
 
 -- The bench listens so its engine runs the same tune
@@ -495,6 +510,7 @@ local function BuildGui(playerGui: PlayerGui)
         { "Lambda", function() ChangeTune(function(tune) tune.WotLambda -= LAMBDA_STEP end) end, function() ChangeTune(function(tune) tune.WotLambda += LAMBDA_STEP end) end },
         { "Knock", nil, function() ChangeTune(function(tune) tune.KnockControl = not tune.KnockControl end) end },
         { "Overrun", nil, function() ChangeTune(function(tune) tune.OverrunFuelCut = not tune.OverrunFuelCut end) end },
+        { "Boost", function() ChangeTune(function(tune) tune.BoostTarget = (tune.BoostTarget or 0) - BOOST_STEP end) end, function() ChangeTune(function(tune) tune.BoostTarget = (tune.BoostTarget or 0) + BOOST_STEP end) end },
     }
     for index, entry in tuneRows do
         local row = Instance.new("Frame")

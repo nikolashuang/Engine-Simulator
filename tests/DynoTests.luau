@@ -13,9 +13,9 @@ local reference = ReferenceEngineConfig.Inline4_2000
 
 -- Recorded from this model version with `lune run scripts/ReferenceDyno`.
 -- Change these deliberately, and say why in the commit, whenever the model or reference config changes.
-local REGRESSION_PEAK_TORQUE = 173.59248640292233 -- N*m
+local REGRESSION_PEAK_TORQUE = 169.40627993051467 -- N*m (Phase 7: dyno charge picks up warm-engine heat)
 local REGRESSION_PEAK_TORQUE_RPM = 4000
-local REGRESSION_PEAK_POWER = 102893.49142734231 -- W
+local REGRESSION_PEAK_POWER = 100135.94914505779 -- W
 local REGRESSION_PEAK_POWER_RPM = 6500
 
 return function(test: TestRunner.TestContext)

@@ -37,12 +37,12 @@ return function(test: TestRunner.TestContext)
     test.Case("a preset build is a valid request and extra fields are dropped", function()
         local raw = Request("Track")
         raw.PeakPower = 1e9
-        raw.Parts.Turbo = "TURBO_HUGE"
+        raw.Parts.Nitrous = "NOS_HUGE" -- Not a slot (Turbo became a real optional slot in Phase 7)
         local request = DynoRequest.Sanitize(raw)
         ExpectTrue(request ~= nil)
         local clean = request :: DynoTypes.DynoRequest
         ExpectEqual((clean :: any).PeakPower, nil)
-        ExpectEqual((clean.Parts :: any).Turbo, nil)
+        ExpectEqual((clean.Parts :: any).Nitrous, nil)
         ExpectEqual(clean.Parts.Camshaft, raw.Parts.Camshaft)
         ExpectEqual(clean.Settings.RevLimitRpm, raw.Settings.RevLimitRpm)
     end)

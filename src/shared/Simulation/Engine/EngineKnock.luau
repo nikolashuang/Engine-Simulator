@@ -42,7 +42,8 @@ function EngineKnock.GetKnockLimitAdvance(config: EngineConfiguration, rpm: numb
         + knock.PerOctane * (config.Fuel.Octane - REFERENCE_OCTANE)
         - knock.PerCompressionRatio * (config.CompressionRatio - REFERENCE_COMPRESSION_RATIO)
         + knock.PerKrpm * (rpm - REFERENCE_RPM) / 1000
-        + knock.PerLowLoad * (1 - load)
+        + knock.PerLowLoad * math.max(1 - load, 0)
+        - knock.PerBoost * math.max(load - 1, 0)
         + knock.PerRichLambda * (1 - lambda)
         - knock.PerTenKelvin * (intakeTemperature - REFERENCE_TEMPERATURE) / 10
         + knock.PerMillimetreBore * (REFERENCE_BORE - config.Bore) * 1000

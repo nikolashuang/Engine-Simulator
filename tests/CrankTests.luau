@@ -1,0 +1,311 @@
+--!strict
+
+local TestRunner = require("./TestRunner")
+local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
+local EngineCrank = require("../src/shared/Simulation/Engine/EngineCrank")
+local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
+local EngineValidation = require("../src/shared/Simulation/Engine/EngineValidation")
+local EngineDyno = require("../src/shared/Simulation/Engine/EngineDyno")
+local EngineSimulator = require("../src/shared/Simulation/Engine/EngineSimulator")
+local ComponentConfig = require("../src/shared/Components/ComponentConfig")
+local ComponentRegistry = require("../src/shared/Components/ComponentRegistry")
+local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
+local ReferenceEngineConfig = require("../src/shared/Engine/ReferenceEngineConfig")
+local VehicleBuild = require("../src/shared/Simulation/Vehicle/VehicleBuild")
+local VehicleAssemblyConfig = require("../src/shared/Vehicle/VehicleAssemblyConfig")
+local DragRace = require("../src/shared/Simulation/Race/DragRace")
+
+local ExpectNear = TestRunner.ExpectNear
+local ExpectTrue = TestRunner.ExpectTrue
+local ExpectEqual = TestRunner.ExpectEqual
+
+type CylinderPlacement = EngineTypes.CylinderPlacement
+
+local DT = EngineSimulator.FIXED_DT
+local Presets = AssemblyConfig.Presets
+
+local function Inline(pins: { number }): { CylinderPlacement }
+    local banks, offsets = {}, {}
+    for index in pins do
+        banks[index] = 1
+        offsets[index] = (index - 1) * 0.08
+    end
+    return EngineCrank.Place(0, banks, offsets, pins)
+end
+
+local function Vee(bankAngle: number, banks: { number }, pins: { number }): { CylinderPlacement }
+    local offsets = {}
+    for index in banks do
+        offsets[index] = (index - 1) * 0.04
+    end
+    return EngineCrank.Place(bankAngle, banks, offsets, pins)
+end
+
+local function Intervals(cylinders: { CylinderPlacement }, order: { number }): string
+    local angles = EngineCrank.SolveFiringAngles(cylinders, order)
+    if not angles then return "impossible" end
+    local rounded = {}
+    for index, interval in EngineCrank.GetFiringIntervals(angles) do
+        rounded[index] = math.floor(interval + 0.5)
+    end
+    return table.concat(rounded, "-")
+end
+
+local function Build(key: string): EngineTypes.EngineConfiguration
+    local result = EngineAssembly.Build((Presets :: any)[key])
+    ExpectEqual(result.Outcome, "Compatible", key)
+    return result.Config :: EngineTypes.EngineConfiguration
+end
+
+-- Seconds of free revving at full throttle from one rpm to another
+local function RevTime(config: EngineTypes.EngineConfiguration, fromRpm: number, toRpm: number): number
+    local state = EngineSimulator.NewState(config)
+    EngineSimulator.SetRunning(config, state, fromRpm)
+    local input = EngineSimulator.NewInput()
+    input.IgnitionOn = true
+    input.Throttle = 1
+    while state.Rpm < toRpm and state.Time < 5 do
+        EngineSimulator.Step(config, state, input, DT)
+    end
+    return state.Time
+end
+
+-- Time from key-on with the starter held until the first combustion, and the crank turns by then
+local function FirstFire(config: EngineTypes.EngineConfiguration): (number, number)
+    local state = EngineSimulator.NewState(config)
+    local input = EngineSimulator.NewInput()
+    input.IgnitionOn = true
+    input.StarterEngaged = true
+    local turned = 0
+    while not state.IsRunning and state.Time < 3 do
+        EngineSimulator.Step(config, state, input, DT)
+        if not state.IsRunning then turned += state.AngularVelocity * DT end
+    end
+    return state.Time, turned / (2 * math.pi)
+end
+
+return function(test: TestRunner.TestContext)
+    --FIRING--
+
+    test.Case("firing intervals: flat-plane four is even, crossplane four is 270-180-90-180", function()
+        ExpectEqual(Intervals(Inline({ 0, 180, 180, 0 }), { 1, 3, 4, 2 }), "180-180-180-180")
+        ExpectEqual(Intervals(Inline({ 0, 180, 180, 0 }), { 1, 2, 4, 3 }), "180-180-180-180")
+        ExpectEqual(Intervals(Inline({ 0, 270, 90, 180 }), { 1, 3, 2, 4 }), "270-180-90-180")
+    end)
+
+    test.Case("firing intervals: V-twin 270-450, and a 70 deg split-pin 90 deg V4 gives 90-200-90-340", function()
+        ExpectEqual(Intervals(Vee(90, { 1, 2 }, { 0, 0 }), { 1, 2 }), "450-270")
+        -- The published pattern of split-pin 90 deg V4 superbikes; reproduced from geometry alone
+        ExpectEqual(Intervals(Vee(90, { 1, 2, 1, 2 }, { 0, 0, 70, 70 }), { 1, 2, 3, 4 }), "90-200-90-340")
+    end)
+
+    test.Case("an order the crank cannot fire within one cycle is refused", function()
+        -- Cylinders 1 and 4 share a phase on a flat-plane crank, so 2 and 3 cannot both follow them
+        ExpectEqual(Intervals(Inline({ 0, 180, 180, 0 }), { 1, 4, 2, 3 }), "impossible")
+        ExpectTrue(not EngineCrank.IsPermutation({ 1, 2, 2, 4 }, 4))
+        ExpectTrue(not EngineCrank.IsPermutation({ 2, 1, 3, 4 }, 4))
+        ExpectTrue(not EngineCrank.IsPermutation({ 1, 2, 3 }, 4))
+    end)
+
+    --BALANCE--
+
+    test.Case("balance: single, flat-plane four and crossplane four by hand", function()
+        -- Single with full counterweights: half the primary force is left, rotating backwards
+        local single = EngineCrank.GetBalance(Inline({ 0 }), 0.04, 0.12)
+        ExpectNear(single.PrimaryForce, 0.5)
+        ExpectNear(single.SecondaryForce, 1)
+
+        -- Flat-plane four: primary cancels, the four secondaries add up
+        local flat = EngineCrank.GetBalance(Inline({ 0, 180, 180, 0 }), 0.0268, 0.102)
+        ExpectNear(flat.PrimaryForce, 0, 1e-9)
+        ExpectNear(flat.SecondaryForce, 4)
+        ExpectNear(flat.PrimaryCouple, 0, 1e-9)
+        ExpectNear(flat.SecondaryCouple, 0, 1e-9)
+
+        -- Crossplane four: both forces cancel, a primary rocking couple is left (half of 0.08 x sqrt(10))
+        local cross = EngineCrank.GetBalance(Inline({ 0, 270, 90, 180 }), 0.0268, 0.102)
+        ExpectNear(cross.PrimaryForce, 0, 1e-9)
+        ExpectNear(cross.SecondaryForce, 0, 1e-9)
+        ExpectNear(cross.PrimaryCouple, 0.04 * math.sqrt(10), 1e-9)
+        ExpectNear(cross.SecondaryCouple, 0, 1e-9)
+    end)
+
+    test.Case("balance: a 90 deg V-twin has no free primary force, and its secondary is sqrt 2", function()
+        local twin = EngineCrank.GetBalance(Vee(90, { 1, 2 }, { 0, 0 }), 0.04, 0.12)
+        ExpectNear(twin.PrimaryForce, 0, 1e-9)
+        ExpectNear(twin.SecondaryForce, math.sqrt(2))
+    end)
+
+    test.Case("inertia torque: a flat-plane four adds its pistons' torque, a crossplane four cancels it", function()
+        local flat = EngineCrank.GetBalance(Inline({ 0, 180, 180, 0 }), 0.0268, 0.102)
+        local cross = EngineCrank.GetBalance(Inline({ 0, 270, 90, 180 }), 0.0268, 0.102)
+        ExpectNear(flat.InertiaTorque, 2, 1e-3)
+        ExpectNear(cross.InertiaTorque, 0, 1e-9)
+    end)
+
+    --ENGINES--
+
+    test.Case("liter presets: I4 and CP4 differ only by the crank; the V4 is a V", function()
+        local i4, cp4, v4 = Build("LiterI4"), Build("LiterCP4"), Build("LiterV4")
+        ExpectEqual(i4.Crank.Arrangement, "Flatplane")
+        ExpectEqual(cp4.Crank.Arrangement, "Crossplane")
+        ExpectEqual(v4.Layout, "V")
+        ExpectEqual(v4.BankAngle, 90)
+        ExpectEqual(i4.Layout, "Inline")
+        for _, config in { i4, cp4, v4 } do
+            local litres = config.CylinderCount * math.pi / 4 * config.Bore * config.Bore * config.Stroke * 1000
+            ExpectTrue(litres > 0.99 and litres < 1.0, `{config.Name} is {litres} L`)
+        end
+
+        local i4Derived = (EngineAssembly.Build(Presets.LiterI4).Derived :: any)
+        local cp4Derived = (EngineAssembly.Build(Presets.LiterCP4).Derived :: any)
+        local v4Derived = (EngineAssembly.Build(Presets.LiterV4).Derived :: any)
+        ExpectEqual(table.concat(i4Derived.FiringIntervals, "-"), "180-180-180-180")
+        ExpectEqual(table.concat(cp4Derived.FiringIntervals, "-"), "270-180-90-180")
+        -- A 90 deg V4 on a 180 deg two-pin crank fires like a crossplane four (started at another cylinder)
+        ExpectEqual(table.concat(v4Derived.FiringIntervals, "-"), "90-180-270-180")
+        ExpectNear(v4Derived.Balance.PrimaryForce, 0, 1e-9)
+        ExpectNear(v4Derived.Balance.PrimaryCouple, 0, 1e-9)
+        ExpectNear(v4Derived.Balance.InertiaTorque, 0, 1e-9)
+    end)
+
+    test.Case("no power from the crank: I4 and CP4 dyno the same, the heavier crossplane crank revs slower", function()
+        local i4, cp4 = Build("LiterI4"), Build("LiterCP4")
+        local settings = { StartRpm = 3000, EndRpm = 13500, StepRpm = 500, AmbientPressure = 101325, IntakeTemperature = 298.15 }
+        local i4Dyno, cp4Dyno = EngineDyno.RunSweep(i4, settings), EngineDyno.RunSweep(cp4, settings)
+        ExpectNear(cp4Dyno.PeakPower, i4Dyno.PeakPower, i4Dyno.PeakPower * 1e-9)
+        ExpectNear(cp4Dyno.PeakTorque, i4Dyno.PeakTorque, i4Dyno.PeakTorque * 1e-9)
+
+        ExpectTrue(EngineSimulator.GetRotationalInertia(cp4) > EngineSimulator.GetRotationalInertia(i4))
+        ExpectTrue(RevTime(cp4, 4000, 12000) > RevTime(i4, 4000, 12000), "crossplane should rev slower")
+    end)
+
+    test.Case("liter bikes make about 200 hp; wave tuning only raises VE inside the cam band", function()
+        for _, key in { "LiterI4", "LiterCP4", "LiterV4" } do
+            local dyno = EngineDyno.RunSweep(Build(key))
+            local horsepower = dyno.PeakPower / 745.699872
+            ExpectTrue(horsepower > 185 and horsepower < 215, `{key} makes {horsepower} hp`)
+        end
+
+        local EngineBreathing = require("../src/shared/Simulation/Engine/EngineBreathing")
+        local input: any = {
+            Bore = 0.077, Stroke = 0.0536, CylinderCount = 4,
+            CamDuration = 255, CamLobeSeparation = 106, ValveLift = 0.0098,
+            IntakeValvesPerCylinder = 2, IntakeValveDiameter = 0.032, ValveFlowCoefficient = 0.4,
+            IntakeDuctDiameter = 0.09, IntakeRunnerLength = 0.14, IntakeLossCoefficient = 1.5,
+            ExhaustPipeDiameter = 0.056, ExhaustLossCoefficient = 1.8,
+        }
+        local tuned = table.clone(input)
+        tuned.IntakeTuningGain = 0.10
+        tuned.ExhaustTuningGain = 0.08
+        local peak = EngineBreathing.GetCamPeakRpm(255, 0.14)
+        ExpectNear(EngineBreathing.GetCamVe(tuned, peak) / EngineBreathing.GetCamVe(input, peak), 1.18, 1e-6)
+        ExpectNear(EngineBreathing.GetCamVe(tuned, 500), EngineBreathing.GetCamVe(input, 500), 0.01)
+    end)
+
+    test.Case("crank fit: wrong throw count and impossible firing orders cannot be assembled", function()
+        local definitions = table.clone(ComponentConfig)
+        for index, definition in definitions do
+            if definition.Id == "CRK_536_FLAT" then
+                local triple = table.clone(definition :: any)
+                triple.Id = "CRK_TEST_TRIPLE"
+                triple.PinAngles = { 0, 120, 240 }
+                triple.FiringOrder = { 1, 3, 2 }
+                local wrongOrder = table.clone(definition :: any)
+                wrongOrder.Id = "CRK_TEST_ORDER"
+                wrongOrder.FiringOrder = { 1, 4, 2, 3 }
+                table.insert(definitions, triple)
+                table.insert(definitions, wrongOrder)
+                break
+            end
+        end
+        local registry = ComponentRegistry.Build(definitions)
+
+        local triple = EngineAssembly.Build(EngineAssembly.ReplacePart(Presets.LiterI4, "Crankshaft", "CRK_TEST_TRIPLE"), registry)
+        ExpectEqual(triple.Outcome, "CannotAssemble")
+        ExpectTrue(EngineAssembly.HasIssue(triple, "CRANK_DOES_NOT_FIT_BLOCK"))
+
+        local order = EngineAssembly.Build(EngineAssembly.ReplacePart(Presets.LiterI4, "Crankshaft", "CRK_TEST_ORDER"), registry)
+        ExpectEqual(order.Outcome, "CannotAssemble")
+        ExpectTrue(EngineAssembly.HasIssue(order, "FIRING_ORDER_IMPOSSIBLE"))
+
+        -- The V4 crank's journals are a different size from the I4 rods
+        local mixed = EngineAssembly.Build(EngineAssembly.ReplacePart(Presets.LiterI4, "Crankshaft", "CRK_484_V4"))
+        ExpectEqual(mixed.Outcome, "CannotAssemble")
+    end)
+
+    test.Case("validation accepts V engines and refuses bad layouts", function()
+        local v4 = Build("LiterV4")
+        ExpectTrue(EngineValidation.Validate(v4).IsValid)
+
+        local function Codes(config: any): { [string]: boolean }
+            local codes = {}
+            for _, issue in EngineValidation.Validate(config).Issues do
+                codes[issue.Code] = true
+            end
+            return codes
+        end
+
+        local leaning = table.clone(ReferenceEngineConfig.Inline4_2000) :: any
+        leaning.BankAngle = 30
+        ExpectTrue(Codes(leaning).INVALID_BANK_ANGLE)
+
+        local flat = table.clone(ReferenceEngineConfig.Inline4_2000) :: any
+        flat.Layout = "Flat"
+        ExpectTrue(Codes(flat).UNSUPPORTED_LAYOUT)
+
+        local short = table.clone(ReferenceEngineConfig.Inline4_2000) :: any
+        short.Cylinders = { short.Cylinders[1] }
+        ExpectTrue(Codes(short).CYLINDER_PLACEMENT_MISMATCH)
+
+        local badOrder = table.clone(ReferenceEngineConfig.Inline4_2000) :: any
+        badOrder.Crank = { Arrangement = "Flatplane", FiringOrder = { 1, 4, 2, 3 } }
+        ExpectTrue(Codes(badOrder).FIRING_ORDER_IMPOSSIBLE)
+    end)
+
+    --IGNITION--
+
+    test.Case("starting: the ECU waits two crank turns, so engines catch after about half a second", function()
+        for _, key in { "Stock", "Bike", "LiterCP4" } do
+            local config = Build(key)
+            local time, turns = FirstFire(config)
+            ExpectTrue(turns >= config.Control.SyncRevolutions - 0.05, `{key} fired after {turns} turns`)
+            ExpectTrue(time > 0.3 and time < 0.8, `{key} first fired at {time} s`)
+        end
+    end)
+
+    test.Case("sync is lost only when the crank stops, not when the spark is cut", function()
+        local config = Build("Stock")
+        local state = EngineSimulator.NewState(config)
+        EngineSimulator.SetRunning(config, state, 3000)
+        local input = EngineSimulator.NewInput()
+        input.Throttle = 0.3 -- Open, so the overrun cut stays off
+        input.IgnitionOn = false -- Spark cut, crank still turning
+        EngineSimulator.Step(config, state, input, DT)
+        input.IgnitionOn = true
+        EngineSimulator.Step(config, state, input, DT)
+        ExpectTrue(state.IsRunning, "should fire straight away after a spark cut")
+
+        state.AngularVelocity = 0
+        input.IgnitionOn = false
+        EngineSimulator.Step(config, state, input, DT)
+        ExpectEqual(state.CrankSyncAngle, 0)
+    end)
+
+    --VEHICLES--
+
+    test.Case("liter engines fit the superbike frame only, and out-drag the 600", function()
+        local superbike, supersport = VehicleAssemblyConfig.Presets.Superbike, VehicleAssemblyConfig.Presets.Supersport
+        for _, key in { "LiterI4", "LiterCP4", "LiterV4" } do
+            ExpectEqual(VehicleAssemblyConfig.ForEnginePreset(key), "Superbike")
+            ExpectEqual(VehicleBuild.Build(superbike, (Presets :: any)[key]).Outcome, "Compatible", key)
+            ExpectEqual(VehicleBuild.Build(supersport, (Presets :: any)[key]).Outcome, "CannotAssemble", key)
+        end
+        ExpectEqual(VehicleBuild.Build(superbike, Presets.Bike).Outcome, "CannotAssemble")
+
+        local six = DragRace.RunLane(DragRace.NewEntrant("600", Presets.Bike, supersport))
+        local liter = DragRace.RunLane(DragRace.NewEntrant("1000", Presets.LiterI4, superbike))
+        ExpectTrue(liter.Finished and six.Finished)
+        ExpectTrue((liter.Slip.QuarterMile :: number) < (six.Slip.QuarterMile :: number), "liter bike should be quicker")
+    end)
+end

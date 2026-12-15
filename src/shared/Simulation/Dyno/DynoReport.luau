@@ -154,6 +154,14 @@ end
 
 --RUNS--
 
+local function GetPeakBoost(dyno: EngineTypes.DynoResult): number
+    local peak = 0
+    for _, row in dyno.Rows do
+        peak = math.max(peak, row.ManifoldPressure - dyno.Settings.AmbientPressure)
+    end
+    return peak
+end
+
 function DynoReport.Create(id: number, assembly: EngineTypes.EngineAssembly, result: EngineTypes.AssemblyResult, dyno: EngineTypes.DynoResult?): DynoRun
     local points: { CurvePoint } = {}
     if dyno then
@@ -162,6 +170,7 @@ function DynoReport.Create(id: number, assembly: EngineTypes.EngineAssembly, res
                 Rpm = row.Rpm,
                 Torque = row.Torque,
                 Power = row.Power,
+                ManifoldPressure = row.ManifoldPressure,
                 Lambda = row.Lambda,
                 SparkAdvance = row.SparkAdvance,
                 KnockRetard = row.KnockRetard,
@@ -203,6 +212,7 @@ function DynoReport.Create(id: number, assembly: EngineTypes.EngineAssembly, res
         PowerBand = powerBand,
         AveragePowerInBand = DynoReport.GetAveragePower(points, powerBand.LowRpm, powerBand.HighRpm),
         HeatToCoolantAtPeakPower = heatAtPeak,
+        PeakBoost = if dyno then GetPeakBoost(dyno) else 0,
         Warnings = DynoReport.CollectWarnings(result.Issues, if dyno then dyno.Warnings else {}),
     }
 end
