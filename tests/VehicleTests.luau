@@ -1,0 +1,235 @@
+--!strict
+
+local TestRunner = require("./TestRunner")
+local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
+local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
+local VehicleTypes = require("../src/shared/Simulation/Vehicle/VehicleTypes")
+local VehicleSimulator = require("../src/shared/Simulation/Vehicle/VehicleSimulator")
+local VehicleConfig = require("../src/shared/Vehicle/VehicleConfig")
+local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
+local Units = require("../src/shared/Utilities/Units")
+
+local ExpectNear = TestRunner.ExpectNear
+local ExpectTrue = TestRunner.ExpectTrue
+local ExpectEqual = TestRunner.ExpectEqual
+local ExpectError = TestRunner.ExpectError
+
+local DT = VehicleSimulator.FIXED_DT
+local GRAVITY = 9.80665
+
+local car = VehicleConfig.Hatchback
+local bike = VehicleConfig.Supersport
+
+local function Engine(key: string): EngineTypes.EngineConfiguration
+    local result = EngineAssembly.Build((AssemblyConfig.Presets :: any)[key])
+    assert(result.Config, `{key} did not build`)
+    return result.Config
+end
+
+local stockEngine = Engine("Stock")
+local bikeEngine = Engine("Bike")
+
+local function Run(vehicle: VehicleTypes.VehicleConfiguration, engine: EngineTypes.EngineConfiguration, state: VehicleTypes.VehicleState, input: VehicleTypes.VehicleInput, seconds: number)
+    for _ = 1, math.floor(seconds / DT + 0.5) do
+        VehicleSimulator.Step(vehicle, engine, state, input, DT)
+    end
+end
+
+-- Started, idling in neutral
+local function Idling(vehicle: VehicleTypes.VehicleConfiguration, engine: EngineTypes.EngineConfiguration): (VehicleTypes.VehicleState, VehicleTypes.VehicleInput)
+    local state = VehicleSimulator.NewState(engine)
+    local input = VehicleSimulator.NewInput()
+    input.IgnitionOn = true
+    input.StarterEngaged = true
+    Run(vehicle, engine, state, input, 0.6)
+    input.StarterEngaged = false
+    Run(vehicle, engine, state, input, 4)
+    return state, input
+end
+
+-- Rolling in a gear at an engine speed, clutch locked
+local function Rolling(vehicle: VehicleTypes.VehicleConfiguration, engine: EngineTypes.EngineConfiguration, gear: number, rpm: number): (VehicleTypes.VehicleState, VehicleTypes.VehicleInput)
+    local state = VehicleSimulator.NewState(engine)
+    local input = VehicleSimulator.NewInput()
+    input.IgnitionOn = true
+    state.Gear = gear
+    state.Engine.AngularVelocity = Units.RpmToRadiansPerSecond(rpm)
+    state.Engine.ManifoldPressure = 50000
+    state.Speed = VehicleSimulator.GetSpeedAtRpm(vehicle, gear, rpm)
+    return state, input
+end
+
+return function(test: TestRunner.TestContext)
+    --BIKE ENGINE--
+
+    test.Case("supersport 600 assembles from bike parts", function()
+        local result = EngineAssembly.Build(AssemblyConfig.Presets.Bike)
+        ExpectEqual(result.Outcome, "Compatible")
+        local derived = result.Derived :: EngineTypes.AssemblyDerived
+        -- pi/4 * 66^2 * 43.8 * 4 = 599.4 cc
+        ExpectNear(derived.Displacement, math.pi / 4 * 0.066 ^ 2 * 0.0438 * 4, 1e-9)
+        ExpectTrue(derived.CompressionRatio > 12.5 and derived.CompressionRatio < 13.5)
+        ExpectTrue(bikeEngine.VolumetricEfficiency[#bikeEngine.VolumetricEfficiency].X >= bikeEngine.Limits.MechanicalMaxRpm, "VE curve must reach the bike's mechanical max")
+    end)
+
+    test.Case("bike parts do not fit car parts", function()
+        local mixed = EngineAssembly.ReplacePart(AssemblyConfig.Presets.Bike, "CylinderHead", "HEAD_I4_16V_STD")
+        ExpectTrue(EngineAssembly.HasIssue(EngineAssembly.Build(mixed), "HEAD_DOES_NOT_FIT_BLOCK"))
+    end)
+
+    test.Case("shorter runners tune the intake to a higher RPM", function()
+        local EngineBreathing = require("../src/shared/Simulation/Engine/EngineBreathing")
+        ExpectNear(EngineBreathing.GetCamPeakRpm(220, 0.40), 4800)
+        ExpectNear(EngineBreathing.GetCamPeakRpm(220, 0.10), 4800 * 2)
+        ExpectNear(EngineBreathing.GetCamPeakRpm(220), 4800)
+    end)
+
+    --GEARS--
+
+    test.Case("overall ratio and road speed per gear", function()
+        ExpectNear(VehicleSimulator.GetOverallRatio(car, 1), 3.40 * 4.10)
+        ExpectNear(VehicleSimulator.GetOverallRatio(car, 0), 0)
+        ExpectNear(VehicleSimulator.GetOverallRatio(car, 7), 0)
+        -- 6000 rpm in 1st: 628.3 rad/s / 13.94 * 0.31 m = 13.97 m/s
+        ExpectNear(VehicleSimulator.GetSpeedAtRpm(car, 1, 6000), 6000 * math.pi / 30 / (3.40 * 4.10) * 0.31)
+    end)
+
+    test.Case("shifting steps one gear, waits out the shift and stops at the ends", function()
+        local state = VehicleSimulator.NewState(stockEngine)
+        local input = VehicleSimulator.NewInput()
+        ExpectTrue(not VehicleSimulator.Shift(car, state, -1), "cannot go below neutral")
+        ExpectTrue(VehicleSimulator.Shift(car, state, 1))
+        ExpectTrue(not VehicleSimulator.Shift(car, state, 1), "second request during a shift is ignored")
+        ExpectEqual(state.Gear, 0)
+        Run(car, stockEngine, state, input, car.Drivetrain.ShiftTime + DT)
+        ExpectEqual(state.Gear, 1)
+        state.Gear = #car.Drivetrain.GearRatios
+        ExpectTrue(not VehicleSimulator.Shift(car, state, 1), "cannot go past top gear")
+    end)
+
+    test.Case("combustion is cut and nothing drives during a shift", function()
+        local state, input = Rolling(car, stockEngine, 2, 5000)
+        input.Throttle = 1
+        Run(car, stockEngine, state, input, 0.2)
+        ExpectTrue(state.Engine.IsRunning)
+        VehicleSimulator.Shift(car, state, 1)
+        Run(car, stockEngine, state, input, 0.1)
+        ExpectTrue(not state.Engine.IsRunning)
+        ExpectNear(state.ClutchTorque, 0)
+    end)
+
+    --DRIVING--
+
+    test.Case("idling in first gear does not creep or stall", function()
+        for _, pair in { { car, "Stock" }, { car, "Track" }, { bike, "Bike" } } do
+            local vehicle = pair[1] :: VehicleTypes.VehicleConfiguration
+            local engine = Engine(pair[2] :: string)
+            local state, input = Idling(vehicle, engine)
+            VehicleSimulator.Shift(vehicle, state, 1)
+            Run(vehicle, engine, state, input, 5)
+            ExpectEqual(state.Speed, 0, `{pair[2]} crept`)
+            ExpectTrue(state.Engine.IsRunning, `{pair[2]} stalled`)
+        end
+    end)
+
+    test.Case("launch: clutch slips, then locks engine speed to road speed", function()
+        local state, input = Idling(car, stockEngine)
+        VehicleSimulator.Shift(car, state, 1)
+        Run(car, stockEngine, state, input, 0.5)
+        input.Throttle = 1
+        Run(car, stockEngine, state, input, 0.3)
+        ExpectTrue(not state.ClutchLocked, "should slip right after launch")
+        Run(car, stockEngine, state, input, 3)
+        ExpectTrue(state.ClutchLocked, "should lock once speeds match")
+        local roadRpm = Units.RadiansPerSecondToRpm(state.Speed / car.WheelRadius * VehicleSimulator.GetOverallRatio(car, 1))
+        ExpectNear(state.Engine.Rpm, roadRpm, 0.01)
+    end)
+
+    test.Case("drive force never exceeds tyre grip", function()
+        local state, input = Idling(car, stockEngine)
+        VehicleSimulator.Shift(car, state, 1)
+        Run(car, stockEngine, state, input, 0.5)
+        input.Throttle = 1
+        for _ = 1, 480 do
+            VehicleSimulator.Step(car, stockEngine, state, input, DT)
+            ExpectTrue(state.DriveForce <= car.TireFriction * car.Mass * GRAVITY + 1e-6)
+        end
+    end)
+
+    test.Case("weight transfer loads the rear and unloads the front", function()
+        local weight = car.Mass * GRAVITY
+        ExpectNear(VehicleSimulator.GetDrivenAxleLoad(car, 0), weight * 0.6)
+        ExpectTrue(VehicleSimulator.GetDrivenAxleLoad(car, 3) < weight * 0.6, "front drive loses grip accelerating")
+        ExpectTrue(VehicleSimulator.GetDrivenAxleLoad(bike, 3) > bike.Mass * GRAVITY * 0.5, "rear drive gains grip accelerating")
+        -- a_wheelie = g * 0.5 * 1.38 / 0.62
+        ExpectNear(VehicleSimulator.GetWheelieAcceleration(bike), GRAVITY * 0.5 * 1.38 / 0.62)
+    end)
+
+    test.Case("bike never accelerates past the wheelie limit", function()
+        local state, input = Idling(bike, bikeEngine)
+        VehicleSimulator.Shift(bike, state, 1)
+        Run(bike, bikeEngine, state, input, 0.3)
+        input.Throttle = 1
+        local limit = VehicleSimulator.GetWheelieAcceleration(bike)
+        for _ = 1, 720 do
+            VehicleSimulator.Step(bike, bikeEngine, state, input, DT)
+            ExpectTrue(state.Acceleration <= limit + 1e-6)
+        end
+        ExpectTrue(state.Speed > 20, "bike should be well under way after 3 s")
+    end)
+
+    test.Case("engine braking slows a coasting car more than neutral", function()
+        local inGear, gearInput = Rolling(car, stockEngine, 3, 4000)
+        local neutral, neutralInput = Rolling(car, stockEngine, 3, 4000)
+        neutral.Gear = 0
+        Run(car, stockEngine, inGear, gearInput, 2)
+        Run(car, stockEngine, neutral, neutralInput, 2)
+        ExpectTrue(inGear.Speed < neutral.Speed)
+    end)
+
+    test.Case("brakes stop the car and it never rolls backwards", function()
+        local state, input = Rolling(car, stockEngine, 2, 3000)
+        input.Brake = 1
+        Run(car, stockEngine, state, input, 4)
+        ExpectEqual(state.Speed, 0)
+        Run(car, stockEngine, state, input, 1)
+        ExpectEqual(state.Speed, 0)
+        ExpectTrue(state.Engine.IsRunning, "clutch should open before the engine stalls")
+    end)
+
+    test.Case("top speed is where drive force meets drag and rolling resistance", function()
+        local state, input = Rolling(car, stockEngine, 5, 5000)
+        input.Throttle = 1
+        Run(car, stockEngine, state, input, 150)
+        ExpectTrue(math.abs(state.Acceleration) < 0.02, `still accelerating at {state.Acceleration}`)
+        ExpectNear(state.DriveForce, state.ResistanceForce, 0.02)
+    end)
+
+    test.Case("results do not depend on frame rate", function()
+        local function Drive(frame: number): number
+            local state, input = Rolling(car, stockEngine, 2, 3000)
+            input.Throttle = 1
+            local elapsed = 0
+            while elapsed < 3 - 1e-9 do
+                VehicleSimulator.Advance(car, stockEngine, state, input, frame)
+                elapsed += frame
+            end
+            return state.Distance
+        end
+        ExpectEqual(Drive(1 / 60), Drive(1 / 30))
+    end)
+
+    test.Case("invalid time steps are rejected", function()
+        local state, input = Rolling(car, stockEngine, 2, 3000)
+        ExpectError(function()
+            VehicleSimulator.Step(car, stockEngine, state, input, 0)
+        end)
+    end)
+
+    test.Case("speed conversions", function()
+        ExpectNear(Units.MetersPerSecondToKilometersPerHour(27.7777777778), 100, 1e-9)
+        ExpectNear(Units.MetersPerSecondToMilesPerHour(26.8224), 60, 1e-9)
+        ExpectNear(Units.MilesPerHourToMetersPerSecond(Units.MetersPerSecondToMilesPerHour(13)), 13)
+        ExpectNear(Units.KilometersPerHourToMetersPerSecond(36), 10)
+    end)
+end

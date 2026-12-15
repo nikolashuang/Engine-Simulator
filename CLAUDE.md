@@ -1,0 +1,54 @@
+# Engine Simulator: development rules
+
+Roblox/Luau automotive engineering simulator. Players design, tune, dyno and race engines; performance must come from modelled mechanics, never from arbitrary stat bonuses. Nikolas is lead developer and has final say on gameplay and architecture: propose and document major decisions, push back on physically wrong or debt-heavy ideas, and do not build features outside the current phase without approval.
+
+## Current phase
+Phase 1 done: steady-state NA four-stroke inline engine model + dyno sweep.
+Phase 2 done: dynamic engine (`EngineSimulator.Step/Advance`, 1/240 s fixed step): inertia, throttle + manifold, load, idle PI, start/stall, rev limiter.
+Phase 3 done: modular assembly. Parts catalogue + frozen registry, `EngineAssembly.Build` derives the config (CR, VE, backpressure, inertia, limits) and grades it CannotAssemble/Unreliable/PoorPerformance/Compatible.
+Pulled forward at Nikolas's request: Supersport 600 bike engine (own parts family) and a first slice of Phases 8-9 (`VehicleSimulator`: clutch, gears E/Q, point-mass car and bike, km/h or mph in the bench).
+Next: Phase 4, dyno interface. Work one phase at a time and stop for Nikolas's review after each. See docs/ARCHITECTURE.md "Next milestone".
+
+## Non-negotiables
+- Simulation is pure Luau: modules under `src/shared/Simulation` never touch `game`, Instances, RemoteEvents, UI or frame events.
+- Engine is independent of vehicle type; drivetrain/vehicle code never lives in engine modules.
+- SI units internally (m, kg, s, K, Pa, J, W, N·m, rad/s; RPM only as a curve/limit axis). Convert with `Utilities/Units` at presentation boundaries only.
+- Power is always computed from torque (P = T·ω); never generate separate torque and hp curves.
+- Configuration (what an engine is) is separate from operating point/state (what it is doing) and results.
+- Every estimated or calibrated value is labelled `(estimate)` or `(calibration)` in code and listed in docs/ENGINE_MODEL.md. No fabricated real-world specs; no tuning to hit a target hp number.
+- Fixed time steps for dynamic/competitive simulation; never depend on frame rate. Server is authoritative over results, inventories, currency.
+- Do not silently replace architectural decisions; record them in docs/ARCHITECTURE.md "Decisions".
+
+## Code style (matches Nikolas's other repos, see Shotgun-Chess docs/CODING_STYLE.md)
+- Rojo 7.7.1 via Aftman; `src/shared` -> `ReplicatedStorage.Shared`.
+- `--!strict` with explicit types in every module (agreed deviation from his untyped repos).
+- PascalCase modules, functions and data fields (`EngineGeometry.GetDisplacement`, `config.Bore`); camelCase locals; UPPER_SNAKE module constants and constant tables (`EngineDyno.Defaults.STEP_RPM`).
+- `XConfig` = data modules; future `XService` server, `XController` client.
+- Early-return guards with `then return end` on one line; 4-space indent; sparse comments, `--SECTION--` dividers.
+- Pure simulation modules use relative string requires (`require("./EngineGeometry")`) so they run in Studio and Lune. Roblox-side services/controllers use `require(ReplicatedStorage.Shared...)`.
+- Plain modules, no inheritance, no global mutable state, no external dependencies.
+
+## Modules
+- `Utilities/Units`: unit conversions. `Utilities/Interpolation`: clamped piecewise-linear curves.
+- `Simulation/Engine/EngineTypes`: all engine types. `EngineGeometry`: displacement, clearance, piston speed.
+- `EngineValidation`: structured issues (Code, Severity Error/Warning/Info, Field, Message, Suggestion).
+- `EnginePerformance.Evaluate(config, operatingPoint)`: steady-state MEP model. `EngineDyno.RunSweep(config, settings?)`.
+- `EngineIntake`: throttle orifice flow, implicit manifold filling. `EngineSimulator`: `NewState`, `NewInput`, `Step(config, state, input, dt)`, `Advance(config, state, input, elapsed)`; only it mutates `EngineState`.
+- `EngineBreathing`: VE curve (cam band, Taylor valve choking, intake loss) and exhaust backpressure from parts.
+- `EngineAssembly`: `Build(assembly, registry?)` -> `AssemblyResult {Outcome, Issues, Derived, Config?}`, `ReplacePart`, `WithSettings`.
+- `Components/ComponentTypes`, `ComponentConfig` (catalogue; ids are permanent), `ComponentRegistry` (`Default`, `Build`, `Get`, typed getters).
+- `Engine/FuelConfig`, `Engine/ReferenceEngineConfig`, `Engine/AssemblyConfig` (shared base calibration, presets incl. Bike): data.
+- `Simulation/Vehicle/VehicleSimulator`: `NewState(engineConfig)`, `NewInput`, `Shift(vehicle, state, ±1)`, `Step(vehicle, engine, state, input, dt)`, `Advance`. Only touches the engine through `EngineSimulator.Step` and `LoadTorque`. `Vehicle/VehicleConfig`: Hatchback, Supersport.
+- Client: `Controllers/EngineBenchController` (test bench UI with build picker; I ignition, R starter, W throttle, S brake, E/Q shift, U km/h-mph, T reset; client-side preview), `UI/DynoGraph`, `Audio/EngineAudio` + `Audio/EngineSoundConfig` (engine loop pitched by RPM, loudness by manifold pressure, two-player crossfade loop, `MASTER_VOLUME`; Audio API, presentation only).
+
+## Testing
+- `lune run tests/run` (exit code 1 on failure), or in Studio: `require(game:GetService("ServerStorage").TestEnvironment.tests.RunInStudio)()`. Add new suites to `tests/TestSuites.luau`. Studio caches required modules within an edit session, so after Rojo syncs changes, require from a fresh `TestEnvironment:Clone()` (or restart the session) to test the new code.
+- `lune run scripts/ReferenceDyno` / `scripts/ReferenceRun` / `scripts/PresetBuilds` / `scripts/VehicleRuns` regenerate docs/ReferenceEngineDyno.md / ReferenceEngineRun.md / PresetBuilds.md / VehicleRuns.md; update `REGRESSION_*` in tests/DynoTests.luau deliberately when the model changes.
+- Never claim tests passed without running them. Static type checking (luau-lsp / luau-analyze) has not been set up yet.
+
+## Known limitations
+Reference VE curve is an input; assembled VE is semi-empirical (no wave tuning); parts are discrete; cycle-averaged torque (no firing pulses); idle/overrun vacuum deeper than real engines; no overrun fuel cut; MBT timing assumed, no knock; no thermal state; single friction correlation (underestimates the bike); limits only warn; vehicle has automatic clutch only, no tyre slip curve, flat road. Details: docs/ENGINE_MODEL.md.
+
+## Workflow
+- Nikolas's working copy is `C:\Users\nikol\Desktop\Engine Simulator` (VS Code). He pushes to GitHub himself.
+- Studio place mirrors `src/shared` under `ReplicatedStorage.Shared`; `rojo serve` keeps it in sync.
