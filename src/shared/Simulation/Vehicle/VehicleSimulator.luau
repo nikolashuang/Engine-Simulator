@@ -265,6 +265,8 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
         IgnitionOn = input.IgnitionOn and (not shifting or downshifting),
         StarterEngaged = input.StarterEngaged,
         LoadTorque = clutchTorque + (if ratio > 0 then 0 else input.DynoLoadTorque),
+        CoolingAirSpeed = speed,
+        RadiatorConductance = vehicle.RadiatorConductance,
     }
     EngineSimulator.Step(engineConfig, engine, engineInput, dt)
 

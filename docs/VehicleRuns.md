@@ -5,21 +5,21 @@ Flat road, 25 °C, no wind. Launch from idle in 1st with full throttle; the auto
 
 | Engine | Vehicle | 0-60 mph | 0-100 km/h | Quarter mile | Trap speed | Top speed | Top speed gear |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stock 2.0 | Test hatchback | 8.39 s | 9.17 s | 16.70 s | 139 km/h (86 mph) | 209 km/h (130 mph) | 5 |
-| Street 2.0 | Test hatchback | 8.32 s | 9.08 s | 16.68 s | 141 km/h (87 mph) | 214 km/h (133 mph) | 5 |
-| Track 2.0 | Test hatchback | 7.95 s | 8.35 s | 16.27 s | 145 km/h (90 mph) | 218 km/h (136 mph) | 5 |
-| Stroker 2.2 | Test hatchback | 7.67 s | 8.07 s | 16.12 s | 145 km/h (90 mph) | 220 km/h (137 mph) | 5 |
-| Supersport 600 | Test supersport bike | 4.00 s | 4.16 s | 11.97 s | 200 km/h (124 mph) | 254 km/h (158 mph) | 5 |
+| Stock 2.0 | Test hatchback | 8.62 s | 9.42 s | 16.87 s | 137 km/h (85 mph) | 206 km/h (128 mph) | 5 |
+| Street 2.0 | Test hatchback | 8.56 s | 9.34 s | 16.87 s | 139 km/h (86 mph) | 211 km/h (131 mph) | 5 |
+| Track 2.0 | Test hatchback | 8.18 s | 8.59 s | 16.45 s | 144 km/h (89 mph) | 216 km/h (134 mph) | 5 |
+| Stroker 2.2 | Test hatchback | 7.85 s | 8.27 s | 16.27 s | 144 km/h (89 mph) | 217 km/h (135 mph) | 5 |
+| Supersport 600 | Test supersport bike | 4.11 s | 4.27 s | 12.11 s | 198 km/h (123 mph) | 251 km/h (156 mph) | 5 |
 
 ## Cruise fuel economy
 
-Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The fuel mixture is fixed at lambda 0.88 everywhere until the Phase 5 ECU (real engines cruise near lambda 1.0 and would use roughly 12% less), and there is no overrun fuel cut, so coasting and idling burn fuel the real engine would not.
+Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The ECU runs lambda 1.0 at part load and cuts fuel on a closed throttle above idle + 800 rpm.
 
 | Engine | Vehicle | Speed | Engine speed | L/100 km | mpg (US) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Stock | Hatchback | 80 km/h (50 mph) | 2049 rpm | 5.7 | 41.5 |
-| Stock | Hatchback | 100 km/h (62 mph) | 2561 rpm | 6.9 | 34.2 |
-| Stock | Hatchback | 120 km/h (75 mph) | 3073 rpm | 8.4 | 28.1 |
-| Bike | Supersport | 80 km/h (50 mph) | 4223 rpm | 2.5 | 94.6 |
-| Bike | Supersport | 100 km/h (62 mph) | 5279 rpm | 3.0 | 77.5 |
-| Bike | Supersport | 120 km/h (75 mph) | 6335 rpm | 3.7 | 63.6 |
+| Stock | Hatchback | 80 km/h (50 mph) | 2049 rpm | 5.2 | 45.3 |
+| Stock | Hatchback | 100 km/h (62 mph) | 2561 rpm | 6.3 | 37.3 |
+| Stock | Hatchback | 120 km/h (75 mph) | 3073 rpm | 7.6 | 30.8 |
+| Bike | Supersport | 80 km/h (50 mph) | 4223 rpm | 2.3 | 103.5 |
+| Bike | Supersport | 100 km/h (62 mph) | 5279 rpm | 2.8 | 84.9 |
+| Bike | Supersport | 120 km/h (75 mph) | 6335 rpm | 3.4 | 69.7 |

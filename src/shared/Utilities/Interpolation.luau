@@ -47,7 +47,87 @@ function Interpolation.EvaluateCurve(curve: Curve, x: number): number
     local right = curve[high]
     local alpha = (x - left.X) / (right.X - left.X)
 
-    return Interpolation.Lerp(left.Y, right.Y, alpha)
+    -- Index of the segment holding x on a strictly increasing axis, and the blend inside it (clamped)
+local function Locate(axis: { number }, x: number): (number, number)
+    local count = #axis
+    if count == 1 or x <= axis[1] then return 1, 0 end
+    if x >= axis[count] then return count - 1, 1 end
+
+    local low = 1
+    local high = count
+    while high - low > 1 do
+        local middle = (low + high) // 2
+        if axis[middle] <= x then
+            low = middle
+        else
+            high = middle
+        end
+    end
+    return low, (x - axis[low]) / (axis[low + 1] - axis[low])
+end
+
+-- Bilinear lookup in a table with values[yIndex][xIndex]; clamped at the edges like EvaluateCurve
+function Interpolation.EvaluateTable(xAxis: { number }, yAxis: { number }, values: { { number } }, x: number, y: number): number
+    local xi, xt = Locate(xAxis, x)
+    local yi, yt = Locate(yAxis, y)
+    local xj = math.min(xi + 1, #xAxis)
+    local yj = math.min(yi + 1, #yAxis)
+
+    local bottom = Interpolation.Lerp(values[yi][xi], values[yi][xj], xt)
+    local top = Interpolation.Lerp(values[yj][xi], values[yj][xj], xt)
+    return Interpolation.Lerp(bottom, top, yt)
+end
+
+function Interpolation.IsAxisValid(axis: { number }): boolean
+    if #axis < 1 then return false end
+    for index, value in axis do
+        if value ~= value then return false end
+        if index > 1 and value <= axis[index - 1] then return false end
+    end
+    return true
+end
+
+return Interpolation.Lerp(left.Y, right.Y, alpha)
+end
+
+-- Index of the segment holding x on a strictly increasing axis, and the blend inside it (clamped)
+local function Locate(axis: { number }, x: number): (number, number)
+    local count = #axis
+    if count == 1 or x <= axis[1] then return 1, 0 end
+    if x >= axis[count] then return count - 1, 1 end
+
+    local low = 1
+    local high = count
+    while high - low > 1 do
+        local middle = (low + high) // 2
+        if axis[middle] <= x then
+            low = middle
+        else
+            high = middle
+        end
+    end
+    return low, (x - axis[low]) / (axis[low + 1] - axis[low])
+end
+
+-- Bilinear lookup in a table with values[yIndex][xIndex]; clamped at the edges like EvaluateCurve
+function Interpolation.EvaluateTable(xAxis: { number }, yAxis: { number }, values: { { number } }, x: number, y: number): number
+    local xi, xt = Locate(xAxis, x)
+    local yi, yt = Locate(yAxis, y)
+    local xj = math.min(xi + 1, #xAxis)
+    local yj = math.min(yi + 1, #yAxis)
+
+    local bottom = Interpolation.Lerp(values[yi][xi], values[yi][xj], xt)
+    local top = Interpolation.Lerp(values[yj][xi], values[yj][xj], xt)
+    return Interpolation.Lerp(bottom, top, yt)
+end
+
+function Interpolation.IsAxisValid(axis: { number }): boolean
+    if #axis < 1 then return false end
+    for index, value in axis do
+        if value ~= value then return false end
+        if index > 1 and value <= axis[index - 1] then return false end
+    end
+    return true
 end
 
 return Interpolation

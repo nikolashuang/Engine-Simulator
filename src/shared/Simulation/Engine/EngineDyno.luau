@@ -5,6 +5,7 @@
 
 local EngineTypes = require("./EngineTypes")
 local EnginePerformance = require("./EnginePerformance")
+local EngineEcu = require("./EngineEcu")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 type DynoSettings = EngineTypes.DynoSettings
@@ -19,7 +20,6 @@ EngineDyno.Defaults = {
     STEP_RPM = 250,
     AMBIENT_PRESSURE = 101325, -- Pa, standard sea level
     INTAKE_TEMPERATURE = 298.15, -- K, 25 C
-    WOT_LAMBDA = 0.88, -- Typical wide open throttle enrichment (assumption, not an optimum for every engine)
 }
 
 function EngineDyno.GetDefaultSettings(config: EngineConfiguration): DynoSettings
@@ -31,7 +31,7 @@ function EngineDyno.GetDefaultSettings(config: EngineConfiguration): DynoSetting
         StepRpm = defaults.STEP_RPM,
         AmbientPressure = defaults.AMBIENT_PRESSURE,
         IntakeTemperature = defaults.INTAKE_TEMPERATURE,
-        Lambda = defaults.WOT_LAMBDA,
+        Lambda = nil, -- From the ECU's lambda map
     }
 end
 
@@ -57,6 +57,20 @@ local function CollectWarnings(config: EngineConfiguration, row: PerformanceResu
             Code = "ABOVE_RECOMMENDED_MAX",
             Rpm = row.Rpm,
             Message = "RPM exceeds the recommended continuous maximum.",
+        })
+    end
+
+    if row.KnockIntensity > 0 then
+        table.insert(warnings, {
+            Code = "KNOCK",
+            Rpm = row.Rpm,
+            Message = string.format("Knocking: spark is %.1f° past the knock limit with knock control off. This damages pistons.", row.KnockIntensity),
+        })
+    elseif row.KnockRetard > 0 then
+        table.insert(warnings, {
+            Code = "KNOCK_RETARD",
+            Rpm = row.Rpm,
+            Message = string.format("Knock control pulled %.1f° of spark; the tune asks for more than this fuel allows.", row.KnockRetard),
         })
     end
 
@@ -93,12 +107,15 @@ function EngineDyno.RunSweep(config: EngineConfiguration, settings: DynoSettings
     end
 
     for _, rpm in rpmPoints do
+        local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, 1) -- Wide open throttle: load 1
         local row = EnginePerformance.Evaluate(config, {
             Rpm = rpm,
-            ManifoldPressure = sweep.AmbientPressure, -- Wide open throttle
+            ManifoldPressure = sweep.AmbientPressure,
             AmbientPressure = sweep.AmbientPressure,
             IntakeTemperature = sweep.IntakeTemperature,
-            Lambda = sweep.Lambda,
+            Lambda = sweep.Lambda or mapLambda,
+            SparkAdvance = sparkAdvance,
+            KnockControl = config.Ecu.KnockControl,
         })
         table.insert(rows, row)
         CollectWarnings(config, row, warnings)

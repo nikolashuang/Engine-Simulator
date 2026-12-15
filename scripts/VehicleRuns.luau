@@ -129,7 +129,7 @@ end
 Add("")
 Add("## Cruise fuel economy")
 Add("")
-Add("Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The fuel mixture is fixed at lambda 0.88 everywhere until the Phase 5 ECU (real engines cruise near lambda 1.0 and would use roughly 12% less), and there is no overrun fuel cut, so coasting and idling burn fuel the real engine would not.")
+Add("Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The ECU runs lambda 1.0 at part load and cuts fuel on a closed throttle above idle + 800 rpm.")
 Add("")
 Add("| Engine | Vehicle | Speed | Engine speed | L/100 km | mpg (US) |")
 Add("| --- | --- | ---: | ---: | ---: | ---: |")

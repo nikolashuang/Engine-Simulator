@@ -26,6 +26,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EngineDyno = require(Shared.Simulation.Engine.EngineDyno)
 local EngineGeometry = require(Shared.Simulation.Engine.EngineGeometry)
+local EngineWear = require(Shared.Simulation.Engine.EngineWear)
 local EngineValidation = require(Shared.Simulation.Engine.EngineValidation)
 local EngineAssembly = require(Shared.Simulation.Engine.EngineAssembly)
 local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
@@ -423,7 +424,7 @@ end
 local function SetAssembly(assembly: EngineTypes.EngineAssembly)
     currentAssembly = assembly
     DynoController.SetAssembly(assembly)
-    local result = EngineAssembly.Build(assembly, registry)
+    local result = EngineAssembly.Build(EngineAssembly.WithTune(assembly, DynoController.GetTune()), registry)
 
     if result.Config then
         ApplyConfig(result.Config)
@@ -715,10 +716,10 @@ local function BuildGui(playerGui: PlayerGui)
         { "FuelUsed", "Fuel used (since reset)" },
         { "EconomyNow", "Economy (now)" },
         { "EconomyTrip", "Economy (since reset)" },
-        { "IdleValve", "Idle air valve" },
+        { "Temperatures", "Coolant / oil" },
         { "PistonSpeed", "Mean piston speed" },
-        { "Limiter", "Rev limiter" },
-        { "Time", "Sim time" },
+        { "Ecu", "Spark / lambda" },
+        { "Condition", "Engine condition" },
     } do
         Readout(readoutList, #readoutList:GetChildren(), entry[1], entry[2])
     end
@@ -787,7 +788,13 @@ local function UpdateReadouts()
         rpmFill.BackgroundColor3 = if rpm > config.Limits.MechanicalMaxRpm then COLORS.Off elseif rpm > config.Limits.RecommendedMaxRpm then COLORS.Accent else COLORS.On
     end
     if statusLabel then
-        if rpm > config.Limits.RevLimitRpm + OVER_REV_MARGIN_RPM then
+        if state.Failure then
+            statusLabel.Text = `{string.upper(EngineWear.FAILURE_NAMES[state.Failure] or "Broken")} (T rebuilds)`
+            statusLabel.TextColor3 = COLORS.Off
+        elseif state.CoolantTemperature > config.Wear.OverheatTemperature then
+            statusLabel.Text = "OVERHEATING"
+            statusLabel.TextColor3 = COLORS.Off
+        elseif rpm > config.Limits.RevLimitRpm + OVER_REV_MARGIN_RPM then
             statusLabel.Text = "OVER-REV"
             statusLabel.TextColor3 = COLORS.Off
         elseif state.RevLimiterActive and input.IgnitionOn then
@@ -822,10 +829,32 @@ local function UpdateReadouts()
         else string.format("%.3f L (%.1f g)", Units.CubicMetersToLiters(fuelVolume), state.FuelUsed * 1000)
     readouts.EconomyNow.Text = FormatEconomy(vehicleState.Speed, state.FuelMassFlow / fuelDensity)
     readouts.EconomyTrip.Text = FormatEconomy(vehicleState.Distance, state.FuelUsed / fuelDensity)
-    readouts.IdleValve.Text = string.format("%d%%", state.IdleBypassFraction * 100)
+    local useFahrenheit = SPEED_UNITS[speedUnitIndex].Name == "mph"
+    local function Temperature(kelvin: number): string
+        return if useFahrenheit then string.format("%.0f°F", Units.KelvinToFahrenheit(kelvin)) else string.format("%.0f°C", Units.KelvinToCelsius(kelvin))
+    end
+    readouts.Temperatures.Text = `{Temperature(state.CoolantTemperature)} / {Temperature(state.OilTemperature)}{if state.FanOn then " fan" else ""}`
+    readouts.Temperatures.TextColor3 = if state.CoolantTemperature > config.Wear.OverheatTemperature or state.OilTemperature > config.Wear.OilLimitTemperature then COLORS.Off else COLORS.Text
     readouts.PistonSpeed.Text = string.format("%.1f m/s", EngineGeometry.GetMeanPistonSpeed(config.Stroke, rpm))
-    readouts.Limiter.Text = if state.RevLimiterActive then "CUT" else "-"
-    readouts.Time.Text = string.format("%.1f s", state.Time)
+    if state.RevLimiterActive then
+        readouts.Ecu.Text = "LIMITER CUT"
+    elseif state.OverrunCutActive then
+        readouts.Ecu.Text = "OVERRUN CUT"
+    else
+        local knock = if state.KnockIntensity > 0.05 then string.format(" KNOCK +%.0f°", state.KnockIntensity)
+            elseif state.KnockRetard > 0.05 then string.format(" (-%.0f°)", state.KnockRetard)
+            else ""
+        readouts.Ecu.Text = string.format("%.0f° / %.2f%s", state.SparkAdvance, state.Lambda, knock)
+    end
+    readouts.Ecu.TextColor3 = if state.KnockIntensity > 0.05 then COLORS.Off else COLORS.Text
+    if state.Failure then
+        readouts.Condition.Text = `FAILED: {state.Failure}`
+        readouts.Condition.TextColor3 = COLORS.Off
+    else
+        local worst, condition = EngineWear.GetWorstPart(state.Condition)
+        readouts.Condition.Text = if condition >= 0.9995 then "100%" else string.format("%.1f%% (%s)", condition * 100, worst)
+        readouts.Condition.TextColor3 = if condition < 0.5 then COLORS.Off elseif condition < 0.9995 then COLORS.Accent else COLORS.Text
+    end
 
     if graph then DynoGraph.SetMarker(graph, rpm) end
 
@@ -871,7 +900,7 @@ local function OnHeartbeat(frameTime: number)
         EngineAudio.Update(engineVoice, {
             Rpm = state.Rpm,
             -- The limiter cuts fuel on and off faster than the ear hears; treat it as running
-            IsRunning = state.IsRunning or (state.RevLimiterActive and input.IgnitionOn),
+            IsRunning = state.IsRunning or ((state.RevLimiterActive or state.OverrunCutActive) and input.IgnitionOn),
             -- Exhaust loudness follows the charge in each cylinder, which follows manifold pressure
             LoadFraction = (state.ManifoldPressure / 101325 - IDLE_MANIFOLD_FRACTION) / (1 - IDLE_MANIFOLD_FRACTION),
             MaxRpm = config.Limits.RevLimitRpm,
@@ -914,6 +943,10 @@ function EngineBenchController.Init()
     local player = Players.LocalPlayer
     BuildGui(player:WaitForChild("PlayerGui") :: PlayerGui)
     RunDyno()
+    DynoController.SetTuneListener(function()
+        local assembly = currentAssembly
+        if assembly then SetAssembly(assembly) end
+    end)
 
     local voice = EngineAudio.New(game:GetService("SoundService"))
     EngineAudio.SetProfile(voice, EngineSoundConfig.Car)

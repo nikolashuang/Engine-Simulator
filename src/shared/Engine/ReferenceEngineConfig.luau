@@ -8,6 +8,7 @@
 
 local EngineTypes = require("../Simulation/Engine/EngineTypes")
 local FuelConfig = require("./FuelConfig")
+local EngineEcu = require("../Simulation/Engine/EngineEcu")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 
@@ -61,6 +62,23 @@ ReferenceEngineConfig.Inline4_2000 = {
             { X = 1.20, Y = 0.83 },
             { X = 1.30, Y = 0.75 },
         },
+        Spark = {
+            MbtBase = 14, -- deg BTDC (estimate)
+            MbtPerKrpm = 2.0, -- (estimate)
+            MbtLowLoad = 14, -- (estimate)
+            MbtMax = 42, -- (estimate)
+            LossPerDegreeSquared = 0.0004, -- 10 deg from MBT costs about 4% torque (estimate)
+        },
+        Knock = {
+            ReferenceAdvance = 24, -- deg BTDC at the reference point (estimate)
+            PerOctane = 1.5, -- (estimate)
+            PerCompressionRatio = 3.5, -- (estimate)
+            PerKrpm = 2.5, -- Knock is worst at low speed, where the end gas has most time (estimate)
+            PerLowLoad = 30, -- (estimate)
+            PerRichLambda = 20, -- (estimate)
+            PerTenKelvin = 1.0, -- (estimate)
+            PerMillimetreBore = 0.4, -- (estimate)
+        },
     },
 
     Friction = {
@@ -105,6 +123,47 @@ ReferenceEngineConfig.Inline4_2000 = {
         RevLimitHysteresisRpm = 100, -- (calibration)
         MinFiringRpm = 150, -- (estimate)
     },
-} :: EngineConfiguration
+
+    -- Per litre of displacement, see EngineThermal. All (estimate) unless noted.
+    Thermal = {
+        HeatCapacityPerLitre = 42000, -- J/K: about 3 L of coolant and 60 kg of metal per litre
+        OilHeatCapacityPerLitre = 6000, -- J/K: about 2.2 L of oil per litre plus the crank and bearings it wets
+        OilToCoolantPerLitre = 500, -- W/K, through the block, piston cooling jets and an oil cooler
+        CoolantHeatFraction = 0.28, -- Typical 25 to 35% of fuel energy goes to the coolant
+        FrictionToOilFraction = 0.5, -- Bearings and valvetrain heat the oil; rings and skirts heat the bores
+        RadiatorPerLitre = 900, -- W/K at 30 m/s, thermostat open
+        RadiatorReferenceAirSpeed = 30, -- m/s
+        RadiatorAirSpeedExponent = 0.8, -- Turbulent forced-convection scaling
+        FanAirSpeed = 7, -- m/s equivalent
+        NaturalAirSpeed = 1, -- m/s equivalent
+        BlockConvectionPerLitre = 10, -- W/K
+        ThermostatOpenTemperature = 358.15, -- 85 C
+        ThermostatFullTemperature = 368.15, -- 95 C
+        ThermostatLeak = 0.05,
+        FanOnTemperature = 373.15, -- 100 C
+        FanOffTemperature = 369.15, -- 96 C
+        ChargeHeating = 0.1, -- About 6 K of intake heating at 90 C coolant
+        ColdFrictionIncrease = 0.6, -- 60% more friction with oil at 25 C
+        WarmOilTemperature = 363.15, -- 90 C
+        OperatingTemperature = 363.15, -- 90 C
+    },
+
+    -- Condition lost per second when abused, see EngineWear. All (estimate).
+    Wear = {
+        KnockRate = 0.002, -- 4 deg of knock destroys pistons in about a minute
+        OverRevRate = 3, -- 30% past mechanical max: about 27% of the valvetrain per second
+        HighRpmRate = 0.2, -- At mechanical max (about 9% past recommended): minutes, not seconds
+        PistonSpeedRate = 0.5,
+        OverheatTemperature = 388.15, -- 115 C, above the pressure cap's boiling point margin
+        OverheatRate = 0.002, -- 10 K over: about 50 s to a blown gasket
+        OilLimitTemperature = 423.15, -- 150 C, where oil films start to break down
+        OilRate = 0.001,
+    },
+} :: any
+
+-- The stock tune for the reference engine; maps reach 1000 rpm past the rev limit
+local reference = ReferenceEngineConfig.Inline4_2000
+reference.Ecu = EngineEcu.Generate(reference, EngineEcu.DEFAULT_TUNE, reference.Limits.RevLimitRpm + 1000)
+ReferenceEngineConfig.Inline4_2000 = reference :: EngineConfiguration
 
 return ReferenceEngineConfig

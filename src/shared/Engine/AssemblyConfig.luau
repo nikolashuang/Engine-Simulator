@@ -17,10 +17,11 @@ local reference = ReferenceEngineConfig.Inline4_2000
 local AssemblyConfig = {}
 
 AssemblyConfig.BaseModels = table.freeze({
-    Fuel = reference.Fuel,
     Gamma = reference.Combustion.Gamma,
     CycleEfficiencyFactor = reference.Combustion.CycleEfficiencyFactor, -- (calibration) x head ChamberEfficiency
     LambdaWorkFactor = reference.Combustion.LambdaWorkFactor,
+    Spark = reference.Combustion.Spark,
+    Knock = reference.Combustion.Knock,
     Friction = reference.Friction, -- (calibration) Constant x cam factor; Linear, Quadratic x piston factor
 
     ThrottleClosedAngle = reference.Intake.ThrottleClosedAngle,
@@ -29,6 +30,8 @@ AssemblyConfig.BaseModels = table.freeze({
 
     Starter = reference.Starter,
     Control = reference.Control,
+    Thermal = reference.Thermal,
+    Wear = reference.Wear,
 
     RECOMMENDED_FRACTION_OF_MECHANICAL = 0.92, -- (estimate) continuous-use margin below the weakest part
 })

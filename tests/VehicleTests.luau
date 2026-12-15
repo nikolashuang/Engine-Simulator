@@ -175,7 +175,7 @@ return function(test: TestRunner.TestContext)
             VehicleSimulator.Step(bike, bikeEngine, state, input, DT)
             ExpectTrue(state.Acceleration <= limit + 1e-6)
         end
-        ExpectTrue(state.Speed > 20, "bike should be well under way after 3 s")
+        ExpectTrue(state.Speed > 18, "bike should be well under way after 3 s") -- 20 before Phase 6 intake heating
     end)
 
     test.Case("engine braking slows a coasting car more than neutral", function()

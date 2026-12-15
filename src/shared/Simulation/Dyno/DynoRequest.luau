@@ -5,6 +5,8 @@
 
 local DynoTypes = require("./DynoTypes")
 local EngineTypes = require("../Engine/EngineTypes")
+local EngineEcu = require("../Engine/EngineEcu")
+local EngineAssembly = require("../Engine/EngineAssembly")
 
 type DynoRequest = DynoTypes.DynoRequest
 
@@ -19,6 +21,33 @@ DynoRequest.REV_LIMIT_RANGE = { MIN = 1500, MAX = 25000 }
 
 local function IsFiniteNumber(value: any): boolean
     return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+-- Missing tune = the stock tune. Fuel grade ids are checked against the catalogue by EngineAssembly.
+local function SanitizeTune(raw: any): (EngineTypes.EcuTune?, string?)
+    if raw == nil then return table.clone(EngineEcu.DEFAULT_TUNE), nil end
+    if type(raw) ~= "table" then return nil, "Tune must be a table." end
+
+    if type(raw.FuelGrade) ~= "string" or #raw.FuelGrade == 0 or #raw.FuelGrade > DynoRequest.MAX_ID_LENGTH then
+        return nil, "Tune.FuelGrade must be a fuel id."
+    end
+    local maxOffset = EngineAssembly.MAX_SPARK_OFFSET
+    if not IsFiniteNumber(raw.SparkOffset) or math.abs(raw.SparkOffset) > maxOffset then
+        return nil, `Tune.SparkOffset must be within +/-{maxOffset} deg.`
+    end
+    if not IsFiniteNumber(raw.WotLambda) or raw.WotLambda < EngineAssembly.WOT_LAMBDA_MIN or raw.WotLambda > EngineAssembly.WOT_LAMBDA_MAX then
+        return nil, `Tune.WotLambda must be between {EngineAssembly.WOT_LAMBDA_MIN} and {EngineAssembly.WOT_LAMBDA_MAX}.`
+    end
+    if type(raw.KnockControl) ~= "boolean" then return nil, "Tune.KnockControl must be true or false." end
+    if type(raw.OverrunFuelCut) ~= "boolean" then return nil, "Tune.OverrunFuelCut must be true or false." end
+
+    return {
+        FuelGrade = raw.FuelGrade,
+        SparkOffset = raw.SparkOffset,
+        WotLambda = raw.WotLambda,
+        KnockControl = raw.KnockControl,
+        OverrunFuelCut = raw.OverrunFuelCut,
+    }, nil
 end
 
 -- Returns a clean request, or nil and the reason
@@ -46,6 +75,9 @@ function DynoRequest.Sanitize(raw: any): (DynoRequest?, string?)
     end
     if revLimitRpm <= idleRpm then return nil, "Settings.RevLimitRpm must be above IdleRpm." end
 
+    local tune, tuneProblem = SanitizeTune(raw.Tune)
+    if not tune then return nil, tuneProblem end
+
     local name = DynoRequest.DEFAULT_NAME
     if type(raw.Name) == "string" and #raw.Name > 0 then
         name = string.sub(raw.Name, 1, DynoRequest.MAX_NAME_LENGTH)
@@ -55,6 +87,7 @@ function DynoRequest.Sanitize(raw: any): (DynoRequest?, string?)
         Name = name,
         Parts = (parts :: any) :: EngineTypes.AssemblyParts,
         Settings = { IdleRpm = idleRpm, RevLimitRpm = revLimitRpm },
+        Tune = tune,
     }, nil
 end
 
@@ -63,6 +96,7 @@ function DynoRequest.ToAssembly(request: DynoRequest): EngineTypes.EngineAssembl
         Name = request.Name,
         Parts = table.clone(request.Parts),
         Settings = table.clone(request.Settings),
+        Tune = table.clone(request.Tune),
     }
 end
 

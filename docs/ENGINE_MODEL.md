@@ -187,6 +187,45 @@ Intake runner length: `N_peak = 4800·exp((duration − 220)/70)·(0.40/L_runner
 - Test vehicles (fictional estimates): a 1250 kg front-drive hatchback and a 265 kg (with rider) supersport bike. Their figures are in [VehicleRuns.md](VehicleRuns.md). The Stock 2.0 hatchback does 0-100 km/h in 9.2 s. The Supersport 600 bike does it in 4.2 s, with a 12.0 s quarter mile.
 - Limitations: no clutch pedal (automatic only), no tyre slip curve or wheel state, no gradients or wind, no aerodynamic lift or downforce, and no rider or driver model beyond the wheelie cap. Shift strategy is the player's (the docs script shifts 200 RPM below the limiter).
 
+## ECU, spark and knock (Phase 5)
+
+Load is manifold pressure / ambient pressure (1 = wide open throttle at sea level, above 1 = boost). Maps are 2D tables on a 500 rpm x load grid, read with bilinear interpolation and clamped at the edges.
+
+- MBT advance: `θ_MBT = 14 + 2.0·N/1000 + 14·(1 − load)`, capped at 42° BTDC (all estimates). The burn takes roughly fixed time, so it needs more crank angle at speed and in a thin charge.
+- Spark loss: indicated work × `1 − 0.0004·(θ − θ_MBT)²`, not below 0.5 (estimate: 10° off MBT costs about 4%).
+- Knock-limited advance, linear around 3000 rpm, load 1, CR 10, 91 AKI, λ 1, 25 °C intake, 86 mm bore where it is 24° (all estimates): +1.5° per AKI point, −3.5° per CR point, +2.5° per 1000 rpm, +30° per unit of load below 1 (boost removes it at the same rate), +20° per unit of λ below 1, −1.0° per 10 K intake temperature, +0.4° per mm of bore below 86 mm.
+- Base spark map = min(MBT, knock limit − 2°) + tune spark offset. Knock control retards anything past the knock limit back to it (reported as knock retard); with it off the engine fires past the limit and reports knock intensity (degrees past the limit).
+- Lambda map: 1.00 up to load 0.7 (cruise, catalyst), blending linearly to the tune's full-load lambda at load 1, then 0.06 richer per unit of boost, not below 0.72 (estimates).
+- Overrun fuel cut: no fuel with the pedal at or below 1% above idle + 800 rpm; fuel returns 300 rpm lower or on any throttle.
+- Fuel grades (AKI): 87, 89, 91 (stock), 93, 100. Same AFR, heating value and density for all; only knock resistance differs (simplification).
+
+What it does to the presets (generated dyno, stock tune otherwise): the CR 11.5 Track build is knock-limited below about 5000 rpm on 91 and loses about 1.6 hp peak on 87; race fuel adds nothing to the CR 10.5 Stock build because it already runs MBT. Cruise economy improved about 9% because part load now runs λ 1.0 instead of 0.88.
+
+## Temperatures and reliability (Phase 6)
+
+Two lumps per engine, scaled by displacement V (litres). Every coefficient is an estimate.
+
+- Block + coolant: `C_e·dT_c/dt = f_c·P_fuel + (1 − f_o)·P_fric + G_oc·(T_oil − T_c) − (G_rad + G_block)·(T_c − T_amb)`, with C_e = 42 kJ/K per litre, f_c = 0.28, G_block = 10 W/K per litre.
+- Oil: `C_o·dT_oil/dt = f_o·P_fric − G_oc·(T_oil − T_c)`, with C_o = 6 kJ/K per litre, f_o = 0.5 and G_oc = 500 W/K per litre.
+- P_fuel is the fuel that can burn (fuel flow × LHV × min(λ, 1)); P_fric is friction torque × ω.
+- Radiator: `G_rad = G_ref·(v_air/30 m/s)^0.8·(leak + (1 − leak)·opening)`. The thermostat opens from 85 to 95 °C (5% leak when closed). The fan switches on at 100 °C and off at 96 °C, worth 7 m/s of airflow; natural airflow is 1 m/s. G_ref: hatchback 2200 W/K, bike 1300 W/K, no vehicle 900 W/K per litre.
+- Intake charge heating: T_intake = T_amb + 0.10·(T_c − T_amb). Cold oil friction: × (1 + 0.6·cold), where cold runs from 1 at ambient to 0 at 90 °C oil.
+- Results: the Stock hatchback at full throttle top speed settles at 89 °C coolant and 105 to 130 °C oil. The same engine on a stand at full throttle and 5000 rpm with only the fan overheats within a minute and blows its head gasket in a few minutes. Bouncing on the limiter in neutral for 2 minutes reaches 110 °C coolant.
+- The Phase 6 intake heating (about 6 K warm) cost about 2.5% in the VehicleRuns acceleration times.
+
+Wear (condition 1 = new, 0 = failed), loss per second:
+
+| Part | Cause | Rate |
+| --- | --- | --- |
+| Pistons | Knock | 0.002 × intensity^1.5 |
+| Rods, valvetrain | Over mechanical max | 3 × (rpm / max − 1)² |
+| Rods, crank | Over recommended max | 0.2 × (rpm / recommended − 1)² |
+| Pistons, rods | Piston speed over rating | 0.5 × (speed / rating − 1)² |
+| Head gasket | Coolant over 115 °C | 0.002 per K |
+| Crank bearings | Oil over 150 °C | 0.001 per K |
+
+Examples: 8° of knock holes a Track piston in about 29 s, and 4° in about 110 s. At 40% over mechanical max the valvetrain or a rod lets go in a few seconds. Worn parts cost indicated work (rings up to 20%, gasket and valves up to 10% each). Worn bearings add up to 100% friction.
+
 ## Reference engine values
 
 Fictional, not modelled on any real engine. Values marked estimate or calibration are assumptions.
@@ -207,7 +246,7 @@ Fictional, not modelled on any real engine. Values marked estimate or calibratio
 | FMEP a, b, c | 0.6 × Barnes-Moss form (0.97 + 0.15·N/1000 + 0.05·(N/1000)² bar), re-expressed on piston speed for an 86 mm stroke | Calibration; the form is from the Barnes-Moss correlation as commonly quoted (e.g. Heywood, *Internal Combustion Engine Fundamentals*), the 0.6 scale is an estimate for a modern engine |
 | Idle / recommended max / rev limit / mechanical max | 800 / 7000 / 7200 / 7800 RPM | Estimates |
 | Max mean piston speed | 22 m/s | Estimate |
-| Dyno conditions | 101325 Pa, 25 °C, λ 0.88 WOT | Standard reference + assumed WOT enrichment |
+| Dyno conditions | 101325 Pa, 25 °C, λ and spark from the ECU maps (stock tune: 91 AKI, WOT λ 0.88) | Standard reference + assumed WOT enrichment |
 | Inertia: crank / flywheel+clutch / accessories | 0.02 / 0.10 / 0.01 kg·m² | Estimates |
 | Reciprocating mass | 0.55 kg per cylinder | Estimate |
 | Total inertia at the crank | 0.132 kg·m² | Calculated |
@@ -240,18 +279,18 @@ Things that look off and deserve calibration attention:
 - Combustion torque is cycle-averaged. Individual firing pulses, torsional vibration and crank-angle-resolved torque are not modelled; `CrankAngle` is tracked for future animation and sound only.
 - No manifold or intake wave dynamics beyond plenum filling. Throttle response is instant at the pedal.
 - Idle manifold pressure (about 20 kPa) and overrun vacuum (about 6 kPa) are deeper than in typical real engines (about 30 and 20 kPa). Low-load combustion losses beyond residual dilution (slower burn, cycle-to-cycle variation) and real throttle leakage are not modelled.
-- No overrun fuel cut; combustion continues at closed throttle with very little air.
 - The steady-state dyno assumes no throttle restriction. The dynamic model at WOT sits about 1.5% below ambient at 7000 RPM, so it makes slightly less torque than the dyno table.
 - For the reference engine, VE is an input curve. Assembled engines derive VE from cam, valves and intake loss with a semi-empirical model; there are no intake runner or exhaust wave tuning effects, and cam timing is a single duration and lobe separation (no separate intake/exhaust events or variable timing).
 - Parts are discrete: bore and stroke come from the catalogue, not free machining values.
 - Part mass is recorded but not used until the vehicle phases. Component condition and wear are not used until Phase 6.
 - Throttle is represented only as manifold pressure. There is no throttle-body flow model.
-- Ignition timing is assumed optimal (MBT). No knock or timing effects (Phase 5).
-- No thermal state; intake temperature is an input (Phase 6).
+- Knock is a linear knock-limit model, not an end-gas chemistry model; it has no cycle-to-cycle spread, so an engine either is past the limit or is not.
+- ECU maps are generated, not hand-editable cell by cell; the tune moves the whole spark map and the full-load lambda.
+- Thermal state is two lumps (no separate head/block, no coolant boiling or loss, no exhaust gas temperature); ambient is fixed at 25 °C.
+- Wear is deterministic and only from abuse; no normal service wear, no random failures.
 - Friction is one correlation on mean piston speed, not per component.
-- Operating limits only produce warnings; nothing wears or breaks (Phase 6).
 - Not validated against measured dyno data.
 
 ## Tests
 
-`lune run tests/run` runs 158 tests across Units, Interpolation, Geometry, Validation, Performance, Dyno, Intake, Dynamics, Components, Breathing, Assembly, Vehicle and DynoRoom. DynoRoom (Phase 4) tests cover request sanitizing (extra fields dropped, every malformed shape refused with a reason), interpolated band edges, average power as area over width, warning merging and ordering, that a server run equals a direct sweep and power equals torque x angular speed, rate limiting and history cap, cannot-assemble runs and A/B comparison. Vehicle tests cover the bike engine build, runner tuning, gear ratios and road speed, shifting, combustion cut during shifts, no creep or stall at idle in gear, launch slip then lock, grip and wheelie limits, weight transfer, engine braking, braking to a stop, drag-limited top speed and frame-rate independence. Phase 3 tests cover registry integrity and immutability, every cannot-assemble case, hand-calculated compression ratio and rod-load limits, outcome grading, part replacement without mutation, the trade-offs (light flywheel revs faster with the same peak power, race cam trades low end for top end, stroker adds displacement and torque, freer exhaust lowers pumping loss and adds power), and that every preset starts and idles at its target. Phase 2 tests cover torque/inertia acceleration, inertia effects, load, starting, cranking without ignition, shutdown, stall under load, idle control under load, the rev limiter, drivetrain over-rev, engine braking, time-step convergence, frame-rate independence, determinism and finiteness through a full drive cycle.
+`lune run tests/run` runs 187 tests across Units, Interpolation, Geometry, Validation, Performance, Dyno, Intake, Dynamics, Components, Breathing, Assembly, Vehicle, DynoRoom, Ecu and Thermal. Thermal (Phase 6) tests cover warm and cold starts, thermostat and airflow, cold friction, warm-up, cooling toward ambient, charge heating, holding temperature at top speed vs overheating on a stand into a blown gasket, no wear in normal running, every wear cause, worn-part effects, knock holing a piston, over-rev breaking the valvetrain or a rod, a seized engine that cannot be cranked, and the dyno's heat figure. Ecu (Phase 5) tests cover the bilinear table, MBT trends, the cost of firing away from MBT, every knock-limit driver, knock control vs knock, the generated maps, boost enrichment, fuel grade vs compression, tune issues and refusals, tune surviving part swaps, overrun fuel cut and recovery to idle, and tune sanitizing in dyno requests. DynoRoom (Phase 4) tests cover request sanitizing (extra fields dropped, every malformed shape refused with a reason), interpolated band edges, average power as area over width, warning merging and ordering, that a server run equals a direct sweep and power equals torque x angular speed, rate limiting and history cap, cannot-assemble runs and A/B comparison. Vehicle tests cover the bike engine build, runner tuning, gear ratios and road speed, shifting, combustion cut during shifts, no creep or stall at idle in gear, launch slip then lock, grip and wheelie limits, weight transfer, engine braking, braking to a stop, drag-limited top speed and frame-rate independence. Phase 3 tests cover registry integrity and immutability, every cannot-assemble case, hand-calculated compression ratio and rod-load limits, outcome grading, part replacement without mutation, the trade-offs (light flywheel revs faster with the same peak power, race cam trades low end for top end, stroker adds displacement and torque, freer exhaust lowers pumping loss and adds power), and that every preset starts and idles at its target. Phase 2 tests cover torque/inertia acceleration, inertia effects, load, starting, cranking without ignition, shutdown, stall under load, idle control under load, the rev limiter, drivetrain over-rev, engine braking, time-step convergence, frame-rate independence, determinism and finiteness through a full drive cycle.

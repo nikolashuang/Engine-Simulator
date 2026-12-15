@@ -5,6 +5,10 @@
 
 local DynoTypes = require("./DynoTypes")
 local EngineTypes = require("../Engine/EngineTypes")
+local EngineEcu = require("../Engine/EngineEcu")
+local EngineThermal = require("../Engine/EngineThermal")
+local EnginePerformance = require("../Engine/EnginePerformance")
+local EngineGeometry = require("../Engine/EngineGeometry")
 local Interpolation = require("../../Utilities/Interpolation")
 
 type CurvePoint = DynoTypes.CurvePoint
@@ -28,6 +32,8 @@ local DYNO_SEVERITY: { [string]: EngineTypes.ValidationSeverity } = {
     PISTON_SPEED_HIGH = "Warning",
     ABOVE_RECOMMENDED_MAX = "Warning",
     FUEL_CUT = "Info",
+    KNOCK = "Error",
+    KNOCK_RETARD = "Info",
 }
 
 local SEVERITY_ORDER: { [EngineTypes.ValidationSeverity]: number } = { Error = 1, Warning = 2, Info = 3 }
@@ -152,18 +158,38 @@ function DynoReport.Create(id: number, assembly: EngineTypes.EngineAssembly, res
     local points: { CurvePoint } = {}
     if dyno then
         for _, row in dyno.Rows do
-            table.insert(points, { Rpm = row.Rpm, Torque = row.Torque, Power = row.Power })
+            table.insert(points, {
+                Rpm = row.Rpm,
+                Torque = row.Torque,
+                Power = row.Power,
+                Lambda = row.Lambda,
+                SparkAdvance = row.SparkAdvance,
+                KnockRetard = row.KnockRetard,
+            })
         end
     end
 
     local powerBand = DynoReport.GetBand(points, "Power", DynoReport.BAND_FRACTION)
     local derived = result.Derived
 
+    local heatAtPeak = 0
+    local config = result.Config
+    if dyno and config then
+        for _, row in dyno.Rows do
+            if row.Rpm ~= dyno.PeakPowerRpm then continue end
+            local frictionTorque = EnginePerformance.GetTorqueFromMep(row.FrictionMep, EngineGeometry.GetDisplacement(config))
+            local fuelPower = EngineThermal.GetFuelPower(config, row.FuelMassFlow, row.Lambda)
+            heatAtPeak = EngineThermal.GetHeatLoad(config, fuelPower, frictionTorque * row.AngularVelocity)
+            break
+        end
+    end
+
     return {
         Id = id,
         Name = assembly.Name,
         Parts = table.clone(assembly.Parts),
         Settings = table.clone(assembly.Settings),
+        Tune = table.clone(assembly.Tune or EngineEcu.DEFAULT_TUNE),
         Outcome = result.Outcome,
         HasCurve = dyno ~= nil,
         Displacement = if dyno and derived then derived.Displacement else 0,
@@ -176,6 +202,7 @@ function DynoReport.Create(id: number, assembly: EngineTypes.EngineAssembly, res
         TorqueBand = DynoReport.GetBand(points, "Torque", DynoReport.BAND_FRACTION),
         PowerBand = powerBand,
         AveragePowerInBand = DynoReport.GetAveragePower(points, powerBand.LowRpm, powerBand.HighRpm),
+        HeatToCoolantAtPeakPower = heatAtPeak,
         Warnings = DynoReport.CollectWarnings(result.Issues, if dyno then dyno.Warnings else {}),
     }
 end

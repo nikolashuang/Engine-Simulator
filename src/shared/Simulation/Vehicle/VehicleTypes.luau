@@ -40,6 +40,7 @@ export type VehicleConfiguration = {
     StaticRearFraction: number, -- Share of weight on the rear axle at rest
     DrivenAxle: DrivenAxle,
     TireFriction: number, -- Peak tyre-road friction coefficient
+    RadiatorConductance: number, -- W/K at 30 m/s with the thermostat open (see EngineThermal)
     Drivetrain: DrivetrainConfiguration,
 }
 

@@ -12,6 +12,7 @@ and zero RPM never divides by zero. Full derivation: docs/ENGINE_MODEL.md
 
 local EngineTypes = require("./EngineTypes")
 local EngineGeometry = require("./EngineGeometry")
+local EngineKnock = require("./EngineKnock")
 local Interpolation = require("../../Utilities/Interpolation")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
@@ -131,7 +132,22 @@ function EnginePerformance.Evaluate(config: EngineConfiguration, point: Operatin
     local combustion = config.Combustion
     local ottoEfficiency = EnginePerformance.GetOttoEfficiency(config.CompressionRatio, combustion.Gamma)
     local lambdaFactor = Interpolation.EvaluateCurve(combustion.LambdaWorkFactor, point.Lambda)
-    local indicatedEfficiency = ottoEfficiency * combustion.CycleEfficiencyFactor * lambdaFactor
+
+    -- Spark: nil asks for MBT with knock ignored (the ideal reference). A commanded advance past the
+    -- knock limit is pulled back to it by knock control, or fired anyway (knock) without it.
+    local load = point.ManifoldPressure / point.AmbientPressure
+    local mbtAdvance = EngineKnock.GetMbtAdvance(config, rpm, load)
+    local knockLimitAdvance = EngineKnock.GetKnockLimitAdvance(config, rpm, load, point.Lambda, point.IntakeTemperature)
+    local sparkAdvance = point.SparkAdvance or mbtAdvance
+    local knockRetard = 0
+    if point.SparkAdvance and point.KnockControl and sparkAdvance > knockLimitAdvance then
+        knockRetard = sparkAdvance - knockLimitAdvance
+        sparkAdvance = knockLimitAdvance
+    end
+    local knockIntensity = if point.SparkAdvance and not fuelCut then math.max(sparkAdvance - knockLimitAdvance, 0) else 0
+    local sparkFactor = EngineKnock.GetSparkFactor(config, sparkAdvance, mbtAdvance)
+
+    local indicatedEfficiency = ottoEfficiency * combustion.CycleEfficiencyFactor * lambdaFactor * sparkFactor * (point.IndicatedWorkFactor or 1)
 
     local indicatedWorkPerCycle = 0
     if not fuelCut then
@@ -141,7 +157,7 @@ function EnginePerformance.Evaluate(config: EngineConfiguration, point: Operatin
     local indicatedMep = indicatedWorkPerCycle / displacement
 
     --LOSSES--
-    local frictionMep = EnginePerformance.GetFrictionMep(config, meanPistonSpeed)
+    local frictionMep = EnginePerformance.GetFrictionMep(config, meanPistonSpeed) * (point.FrictionFactor or 1)
     local pumpingMep = exhaustPressure - point.ManifoldPressure
 
     --OUTPUT--
@@ -173,6 +189,13 @@ function EnginePerformance.Evaluate(config: EngineConfiguration, point: Operatin
         Torque = torque,
         Power = power,
         BrakeThermalEfficiency = brakeThermalEfficiency,
+
+        Lambda = point.Lambda,
+        MbtAdvance = mbtAdvance,
+        KnockLimitAdvance = knockLimitAdvance,
+        SparkAdvance = sparkAdvance,
+        KnockRetard = knockRetard,
+        KnockIntensity = knockIntensity,
     }
 end
 

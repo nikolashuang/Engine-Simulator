@@ -20,9 +20,11 @@ local EngineTypes = require("./EngineTypes")
 local EngineGeometry = require("./EngineGeometry")
 local EngineValidation = require("./EngineValidation")
 local EngineBreathing = require("./EngineBreathing")
+local EngineEcu = require("./EngineEcu")
 local ComponentTypes = require("../../Components/ComponentTypes")
 local ComponentRegistry = require("../../Components/ComponentRegistry")
 local AssemblyConfig = require("../../Engine/AssemblyConfig")
+local FuelConfig = require("../../Engine/FuelConfig")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 type EngineAssembly = EngineTypes.EngineAssembly
@@ -31,6 +33,8 @@ type AssemblyIssue = EngineTypes.AssemblyIssue
 type AssemblyDerived = EngineTypes.AssemblyDerived
 type AssemblyResult = EngineTypes.AssemblyResult
 type Registry = ComponentRegistry.Registry
+type EcuTune = EngineTypes.EcuTune
+type FuelDefinition = EngineTypes.FuelDefinition
 
 local DIAMETER_TOLERANCE = 1e-6 -- m, fits are exact-size in this model
 local MIN_PISTON_TO_HEAD = 0.0007 -- m (estimate) below this, rod stretch at high RPM can touch the head
@@ -57,6 +61,10 @@ local REPLACED_VALIDATION_CODES: { [string]: boolean } = {
 }
 
 local EngineAssembly = {}
+
+EngineAssembly.MAX_SPARK_OFFSET = 10 -- deg either way from the base map
+EngineAssembly.WOT_LAMBDA_MIN = 0.75
+EngineAssembly.WOT_LAMBDA_MAX = 1.05
 
 local function AddIssue(issues: { AssemblyIssue }, outcome: AssemblyOutcome, code: string, field: string, message: string, suggestion: string?)
     table.insert(issues, {
@@ -315,7 +323,7 @@ end
 
 --CONFIG--
 
-local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, derived: AssemblyDerived, breathingInput: EngineBreathing.BreathingInput): EngineConfiguration
+local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, derived: AssemblyDerived, breathingInput: EngineBreathing.BreathingInput, tune: EcuTune, fuel: FuelDefinition): EngineConfiguration
     local base = AssemblyConfig.BaseModels
     local crank, pistons, rods = parts.Crankshaft, parts.Pistons, parts.ConnectingRods
     local crankRadius = EngineGeometry.GetCrankRadius(crank.Stroke)
@@ -323,7 +331,7 @@ local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, deriv
     local mechanicalMax = math.floor(derived.MechanicalMaxRpm)
     local breathing = EngineBreathing.Derive(breathingInput, math.max(mechanicalMax, assembly.Settings.RevLimitRpm) + 500)
 
-    return {
+    local config = {
         Name = assembly.Name,
         Layout = parts.Block.Layout,
         CylinderCount = cylinderCount,
@@ -336,12 +344,14 @@ local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, deriv
 
         VolumetricEfficiency = breathing.VolumetricEfficiency,
         ExhaustBackpressure = breathing.ExhaustBackpressure,
-        Fuel = base.Fuel,
+        Fuel = fuel,
 
         Combustion = {
             Gamma = base.Gamma,
             CycleEfficiencyFactor = base.CycleEfficiencyFactor * parts.CylinderHead.ChamberEfficiency,
             LambdaWorkFactor = base.LambdaWorkFactor,
+            Spark = base.Spark,
+            Knock = base.Knock,
         },
 
         Friction = {
@@ -377,7 +387,33 @@ local function BuildConfig(parts: ResolvedParts, assembly: EngineAssembly, deriv
 
         Starter = table.clone(base.Starter),
         Control = table.clone(base.Control),
-    }
+        Thermal = table.clone(base.Thermal),
+        Wear = table.clone(base.Wear),
+    } :: any
+
+    config.Ecu = EngineEcu.Generate(config, tune, math.max(mechanicalMax, assembly.Settings.RevLimitRpm) + 1000)
+    return config :: EngineConfiguration
+end
+
+-- Tune values the ECU can actually be programmed with; outside these the build is refused
+local function CheckTune(tune: EcuTune, issues: { AssemblyIssue }): FuelDefinition?
+    local fuel = FuelConfig.Get(tune.FuelGrade)
+    if not fuel then
+        AddIssue(issues, "CannotAssemble", "UNKNOWN_FUEL", "Tune.FuelGrade", `"{tostring(tune.FuelGrade)}" is not a fuel grade.`)
+    end
+    if math.abs(tune.SparkOffset) > EngineAssembly.MAX_SPARK_OFFSET then
+        AddIssue(issues, "CannotAssemble", "SPARK_OFFSET_OUT_OF_RANGE", "Tune.SparkOffset", `Spark offset must be within +/-{EngineAssembly.MAX_SPARK_OFFSET} deg.`)
+    end
+    if tune.WotLambda < EngineAssembly.WOT_LAMBDA_MIN or tune.WotLambda > EngineAssembly.WOT_LAMBDA_MAX then
+        AddIssue(issues, "CannotAssemble", "WOT_LAMBDA_OUT_OF_RANGE", "Tune.WotLambda", `Full-load lambda must be between {EngineAssembly.WOT_LAMBDA_MIN} and {EngineAssembly.WOT_LAMBDA_MAX}.`)
+    end
+    if tune.WotLambda > 0.95 then
+        AddIssue(issues, "Unreliable", "LEAN_FULL_LOAD", "Tune.WotLambda", `Lambda {string.format("%.2f", tune.WotLambda)} at full load runs hot and close to knock.`, "Rich of about 0.90 cools the charge and the exhaust valves.")
+    end
+    if not tune.KnockControl and tune.SparkOffset > 0 then
+        AddIssue(issues, "Unreliable", "ADVANCE_WITHOUT_KNOCK_CONTROL", "Tune.SparkOffset", "Added spark advance with knock control off can knock with nothing to stop it.", "Turn knock control on or remove the spark offset.")
+    end
+    return fuel
 end
 
 local function MergeValidation(config: EngineConfiguration, issues: { AssemblyIssue })
@@ -428,7 +464,18 @@ function EngineAssembly.Build(assembly: EngineAssembly, registry: Registry?): As
         }
     end
 
-    local config = BuildConfig(parts, assembly, derived, breathingInput)
+    local tune = assembly.Tune or EngineEcu.DEFAULT_TUNE
+    local fuel = CheckTune(tune, issues)
+    if not fuel then
+        return {
+            Outcome = "CannotAssemble",
+            Issues = issues,
+            Derived = derived,
+            Config = nil,
+        }
+    end
+
+    local config = BuildConfig(parts, assembly, derived, breathingInput, tune, fuel)
     MergeValidation(config, issues)
 
     local outcome = EngineAssembly.GetWorstOutcome(issues)
@@ -450,6 +497,7 @@ function EngineAssembly.ReplacePart(assembly: EngineAssembly, category: Componen
         Name = assembly.Name,
         Parts = parts,
         Settings = table.clone(assembly.Settings),
+        Tune = if assembly.Tune then table.clone(assembly.Tune) else nil,
     }
 end
 
@@ -458,6 +506,16 @@ function EngineAssembly.WithSettings(assembly: EngineAssembly, idleRpm: number, 
         Name = assembly.Name,
         Parts = table.clone(assembly.Parts),
         Settings = { IdleRpm = idleRpm, RevLimitRpm = revLimitRpm },
+        Tune = if assembly.Tune then table.clone(assembly.Tune) else nil,
+    }
+end
+
+function EngineAssembly.WithTune(assembly: EngineAssembly, tune: EcuTune): EngineAssembly
+    return {
+        Name = assembly.Name,
+        Parts = table.clone(assembly.Parts),
+        Settings = table.clone(assembly.Settings),
+        Tune = table.clone(tune),
     }
 end
 

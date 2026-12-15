@@ -7,8 +7,10 @@ Phase 1 done: steady-state NA four-stroke inline engine model + dyno sweep.
 Phase 2 done: dynamic engine (`EngineSimulator.Step/Advance`, 1/240 s fixed step): inertia, throttle + manifold, load, idle PI, start/stall, rev limiter.
 Phase 3 done: modular assembly. Parts catalogue + frozen registry, `EngineAssembly.Build` derives the config (CR, VE, backpressure, inertia, limits) and grades it CannotAssemble/Unreliable/PoorPerformance/Compatible.
 Pulled forward at Nikolas's request: Supersport 600 bike engine (own parts family) and a first slice of Phases 8-9 (`VehicleSimulator`: clutch, gears E/Q, point-mass car and bike, km/h or mph in the bench).
-Phase 4 done (awaiting review): dyno room. Server-authoritative `DynoService` (`Remotes.RunDyno`), pure `Simulation/Dyno` logic, client `DynoController` (G) with run history, A/B overlay, figures and merged warnings.
-Next: Phase 5, ECU. Work one phase at a time and stop for Nikolas's review after each. See docs/ARCHITECTURE.md "Next milestone".
+Phase 4 done: dyno room. Server-authoritative `DynoService` (`Remotes.RunDyno`), pure `Simulation/Dyno` logic, client `DynoController` (G) with run history, A/B overlay, figures and merged warnings.
+Phase 5 done: ECU. Generated lambda/spark maps (rpm x load), MBT + knock-limit model, knock control, fuel grades, overrun fuel cut, `EcuTune` on the assembly, ECU panel in the dyno room.
+Phase 6 done: thermal and reliability. `EngineThermal` (coolant/oil lumps, thermostat, fan, radiator from the vehicle), `EngineWear` (deterministic part condition from knock, over-rev, heat; failures stop or seize the engine). Bench shows temperatures and condition.
+Next: Phase 7, forced induction. Nikolas asked (2026-12-15) for Phases 5-13 to be finished in order without stopping for review between phases; commit each phase locally. See docs/ARCHITECTURE.md "Next milestone".
 
 ## Non-negotiables
 - Simulation is pure Luau: modules under `src/shared/Simulation` never touch `game`, Instances, RemoteEvents, UI or frame events.
@@ -36,9 +38,12 @@ Next: Phase 5, ECU. Work one phase at a time and stop for Nikolas's review after
 - `EnginePerformance.Evaluate(config, operatingPoint)`: steady-state MEP model. `EngineDyno.RunSweep(config, settings?)`.
 - `EngineIntake`: throttle orifice flow, implicit manifold filling. `EngineSimulator`: `NewState`, `NewInput`, `Step(config, state, input, dt)`, `Advance(config, state, input, elapsed)`; only it mutates `EngineState`.
 - `EngineBreathing`: VE curve (cam band, Taylor valve choking, intake loss) and exhaust backpressure from parts.
-- `EngineAssembly`: `Build(assembly, registry?)` -> `AssemblyResult {Outcome, Issues, Derived, Config?}`, `ReplacePart`, `WithSettings`.
+- `EngineAssembly`: `Build(assembly, registry?)` -> `AssemblyResult {Outcome, Issues, Derived, Config?}`, `ReplacePart`, `WithSettings`, `WithTune`.
+- `EngineKnock`: MBT advance, knock-limited advance, spark factor. `EngineEcu`: `DEFAULT_TUNE`, `Generate(config, tune, maxRpm)` -> `EcuConfiguration`, `GetCommand(config, rpm, load)` -> lambda, spark.
+- `EngineThermal`: `Step`, heat load, radiator conductance, charge heating, cold friction. `EngineWear`: `NewCondition`, `GetRates`, `Step`, failure names; called only from `EngineSimulator.Step`. `NewState(config, temperature?)` starts warm by default.
+- `Engine/FuelConfig`: fuel grades by AKI (`REGULAR_87` ... `RACE_100`), `Get(id)`, `GRADE_ORDER`.
 - `Components/ComponentTypes`, `ComponentConfig` (catalogue; ids are permanent), `ComponentRegistry` (`Default`, `Build`, `Get`, typed getters).
-- `Engine/FuelConfig`, `Engine/ReferenceEngineConfig`, `Engine/AssemblyConfig` (shared base calibration, presets incl. Bike): data.
+- `Engine/ReferenceEngineConfig`, `Engine/AssemblyConfig` (shared base calibration, presets incl. Bike): data.
 - `Simulation/Dyno`: `DynoTypes`, `DynoRequest.Sanitize` (client input), `DynoReport` (`Create`, `GetBand`, `GetAveragePower`, `CollectWarnings`, `Compare`), `DynoSession` (`New`, `Run(session, raw, now)`, history 8, 1 s rate limit).
 - Server: `Services/DynoService` owns a DynoSession per player and the `Remotes.RunDyno` RemoteFunction.
 - `Simulation/Vehicle/VehicleSimulator`: `NewState(engineConfig)`, `NewInput`, `Shift(vehicle, state, ±1)` (downshifts rev-matched by a throttle blip), `Step(vehicle, engine, state, input, dt)`, `Advance`. Only touches the engine through `EngineSimulator.Step` and `LoadTorque`. `Vehicle/VehicleConfig`: Hatchback, Supersport.
@@ -50,7 +55,7 @@ Next: Phase 5, ECU. Work one phase at a time and stop for Nikolas's review after
 - Never claim tests passed without running them. Static type checking (luau-lsp / luau-analyze) has not been set up yet.
 
 ## Known limitations
-Reference VE curve is an input; assembled VE is semi-empirical (no wave tuning); parts are discrete; cycle-averaged torque (no firing pulses); idle/overrun vacuum deeper than real engines; no overrun fuel cut; MBT timing assumed, no knock; no thermal state; single friction correlation (underestimates the bike); limits only warn; vehicle has automatic clutch only, no tyre slip curve, flat road. Details: docs/ENGINE_MODEL.md.
+Reference VE curve is an input; assembled VE is semi-empirical (no wave tuning); parts are discrete; cycle-averaged torque (no firing pulses); idle/overrun vacuum deeper than real engines; knock is a linear knock-limit model; thermal state is two lumps, fixed 25 °C ambient; wear only from abuse; single friction correlation (underestimates the bike); vehicle has automatic clutch only, no tyre slip curve, flat road. Details: docs/ENGINE_MODEL.md.
 
 ## Workflow
 - Nikolas's working copy is `C:\Users\nikol\Desktop\Engine Simulator` (VS Code). He pushes to GitHub himself.

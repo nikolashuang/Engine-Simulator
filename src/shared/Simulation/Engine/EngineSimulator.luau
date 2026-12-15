@@ -21,6 +21,9 @@ local EngineTypes = require("./EngineTypes")
 local EngineGeometry = require("./EngineGeometry")
 local EngineIntake = require("./EngineIntake")
 local EnginePerformance = require("./EnginePerformance")
+local EngineEcu = require("./EngineEcu")
+local EngineThermal = require("./EngineThermal")
+local EngineWear = require("./EngineWear")
 local Interpolation = require("../../Utilities/Interpolation")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
@@ -38,9 +41,11 @@ EngineSimulator.MAX_STEPS_PER_ADVANCE = 240 -- Never simulate more than 1 s per 
 
 EngineSimulator.Environment = {
     AMBIENT_PRESSURE = 101325, -- Pa
-    INTAKE_TEMPERATURE = 298.15, -- K
-    LAMBDA = 0.88, -- Phase 5 replaces this with the fuel map
+    AMBIENT_TEMPERATURE = 298.15, -- K, air around the engine and into the intake before heating
 }
+
+EngineSimulator.OVERRUN_CUT_HYSTERESIS_RPM = 300 -- Fuel returns this far below the overrun cut rpm
+EngineSimulator.CLOSED_THROTTLE = 0.01 -- Pedal at or below this counts as closed for overrun cut
 
 -- Total inertia at the crank: rotating parts + reciprocating parts averaged over a revolution.
 -- Reciprocating equivalent ~ n * m * r^2 / 2 (piston speed varies, so it is a cycle average).
@@ -52,8 +57,9 @@ function EngineSimulator.GetRotationalInertia(config: EngineConfiguration): numb
     return inertia.Crankshaft + inertia.Flywheel + inertia.Accessories + reciprocatingEquivalent
 end
 
-function EngineSimulator.NewState(config: EngineConfiguration): EngineState
-    return {
+-- startTemperature: K for coolant and oil; nil = warmed up (Thermal.OperatingTemperature)
+function EngineSimulator.NewState(config: EngineConfiguration, startTemperature: number?): EngineState
+    local state: EngineState = {
         Time = 0,
         AngularVelocity = 0,
         CrankAngle = 0,
@@ -74,7 +80,24 @@ function EngineSimulator.NewState(config: EngineConfiguration): EngineState
         AirMassFlow = 0,
         FuelMassFlow = 0,
         FuelUsed = 0,
+        Lambda = 1,
+        SparkAdvance = 0,
+        KnockRetard = 0,
+        KnockIntensity = 0,
+        OverrunCutActive = false,
+
+        CoolantTemperature = 0,
+        OilTemperature = 0,
+        IntakeTemperature = 0,
+        ThermostatOpening = 0,
+        FanOn = false,
+        HeatToCoolant = 0,
+        HeatRejected = 0,
+        Condition = EngineWear.NewCondition(),
+        Failure = nil,
     }
+    EngineThermal.Reset(config, state, startTemperature or config.Thermal.OperatingTemperature, EngineSimulator.Environment.AMBIENT_TEMPERATURE)
+    return state
 end
 
 function EngineSimulator.NewInput(): EngineInput
@@ -83,6 +106,7 @@ function EngineSimulator.NewInput(): EngineInput
         IgnitionOn = false,
         StarterEngaged = false,
         LoadTorque = 0,
+        CoolingAirSpeed = nil,
     }
 end
 
@@ -133,7 +157,8 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
 
     local environment = EngineSimulator.Environment
     local ambientPressure = environment.AMBIENT_PRESSURE
-    local intakeTemperature = environment.INTAKE_TEMPERATURE
+    local ambientTemperature = environment.AMBIENT_TEMPERATURE
+    local intakeTemperature = state.IntakeTemperature -- Heated by the engine, from the previous step
 
     local rpm = state.AngularVelocity / RADIANS_PER_SECOND_PER_RPM
 
@@ -150,20 +175,39 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     local inletArea = EngineIntake.GetEffectiveInletArea(config.Intake, input.Throttle, state.IdleBypassFraction)
     state.ManifoldPressure = EngineIntake.StepManifoldPressure(config.Intake, state.ManifoldPressure, inletArea, ambientPressure, intakeTemperature, pumpingCoefficient, dt)
 
-    -- Combustion needs spark, fuel and enough speed for each event to light the next
-    local canFire = input.IgnitionOn and not state.RevLimiterActive and rpm >= config.Control.MinFiringRpm
+    -- Overrun fuel cut: closed throttle well above idle, fuel returns below the cut speed
+    local ecu = config.Ecu
+    if ecu.OverrunFuelCut and input.Throttle <= EngineSimulator.CLOSED_THROTTLE and rpm > ecu.OverrunCutRpm then
+        state.OverrunCutActive = true
+    elseif input.Throttle > EngineSimulator.CLOSED_THROTTLE or rpm < ecu.OverrunCutRpm - EngineSimulator.OVERRUN_CUT_HYSTERESIS_RPM then
+        state.OverrunCutActive = false
+    end
 
+    -- Combustion needs spark, fuel and enough speed for each event to light the next
+    local canFire = input.IgnitionOn and not state.RevLimiterActive and not state.OverrunCutActive and state.Failure == nil and rpm >= config.Control.MinFiringRpm
+    local frictionFactor = EngineThermal.GetFrictionFactor(config.Thermal, ambientTemperature, state.OilTemperature) * EngineWear.GetFrictionFactor(state.Condition)
+
+    local load = EngineEcu.GetLoad(state.ManifoldPressure, ambientPressure)
+    local lambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, load)
     local result = EnginePerformance.Evaluate(config, {
         Rpm = rpm,
         ManifoldPressure = state.ManifoldPressure,
         AmbientPressure = ambientPressure,
         IntakeTemperature = intakeTemperature,
-        Lambda = environment.LAMBDA,
+        Lambda = lambda,
         CombustionEnabled = canFire,
+        SparkAdvance = sparkAdvance,
+        KnockControl = ecu.KnockControl,
+        IndicatedWorkFactor = EngineWear.GetIndicatedWorkFactor(state.Condition),
+        FrictionFactor = frictionFactor,
     })
 
     local combustionTorque = EnginePerformance.GetTorqueFromMep(result.IndicatedMep, displacement)
-    local lossTorque = EnginePerformance.GetTorqueFromMep(result.FrictionMep + result.PumpingMep, displacement)
+    local frictionTorque = EnginePerformance.GetTorqueFromMep(result.FrictionMep, displacement)
+    local lossTorque = frictionTorque + EnginePerformance.GetTorqueFromMep(result.PumpingMep, displacement)
+    if EngineWear.IsSeized(state.Failure) then
+        lossTorque += EngineWear.SEIZED_TORQUE
+    end
     local starterTorque = if input.StarterEngaged then GetStarterTorque(config, rpm) else 0
 
     -- Losses only oppose motion. At standstill they act as static friction up to their magnitude.
@@ -199,6 +243,22 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     state.AirMassFlow = result.AirMassFlow
     state.FuelMassFlow = result.FuelMassFlow
     state.FuelUsed += result.FuelMassFlow * dt
+    state.Lambda = result.Lambda
+    state.SparkAdvance = result.SparkAdvance
+    state.KnockRetard = if canFire then result.KnockRetard else 0
+    state.KnockIntensity = if canFire then result.KnockIntensity else 0
+
+    -- Heat and wear from what happened in this step
+    local fuelPower = EngineThermal.GetFuelPower(config, result.FuelMassFlow, result.Lambda)
+    local frictionPower = frictionTorque * angularVelocity
+    EngineThermal.Step(config, state, fuelPower, frictionPower, input.CoolingAirSpeed or 0, input.RadiatorConductance, ambientTemperature, dt)
+
+    local rates = EngineWear.GetRates(config, state.Rpm, result.MeanPistonSpeed, state.KnockIntensity, state.CoolantTemperature, state.OilTemperature)
+    local failed = EngineWear.Step(state.Condition, rates, dt)
+    if failed and not state.Failure then
+        state.Failure = failed
+        state.IsRunning = false
+    end
 end
 
 -- Runs as many whole fixed steps as fit in elapsed + carried time. Returns the step count.

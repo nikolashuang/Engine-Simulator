@@ -5,7 +5,11 @@
     torque and power curves, peak figures, power and torque bands, a comparison of two runs
     (A solid, B dashed) and every engineering warning in one list.
 
-    The client only sends parts and settings. All numbers shown come back from DynoService.
+    ECU tune (Phase 5): fuel grade, spark offset, full-load lambda, knock control and overrun
+    fuel cut. The tune belongs to the player, so it stays when the build changes, and the bench
+    engine runs it too.
+
+    The client only sends parts, settings and tune. All numbers shown come back from DynoService.
     G opens and closes the room, Enter runs the dyno.
 ]]
 
@@ -17,6 +21,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
 local DynoTypes = require(Shared.Simulation.Dyno.DynoTypes)
 local DynoReport = require(Shared.Simulation.Dyno.DynoReport)
+local EngineEcu = require(Shared.Simulation.Engine.EngineEcu)
+local EngineAssembly = require(Shared.Simulation.Engine.EngineAssembly)
+local FuelConfig = require(Shared.Engine.FuelConfig)
 local Units = require(Shared.Utilities.Units)
 local DynoGraph = require(script.Parent.Parent.UI.DynoGraph)
 local Widgets = require(script.Parent.Parent.UI.Widgets)
@@ -33,6 +40,9 @@ local DESIGN_SIZE = Vector2.new(1480, 880)
 local GRAPH_SIZE = Vector2.new(676, 470)
 local HISTORY_SIZE = 8 -- Matches DynoSession.HISTORY_SIZE on the server
 local REMOTE_TIMEOUT = 10 -- s to wait for the server's remote at start
+local SPARK_STEP = 1 -- deg
+local LAMBDA_STEP = 0.02
+local VISIBLE_HISTORY_ROWS = 5 -- The rest scroll
 
 local SEVERITY_COLORS: { [EngineTypes.ValidationSeverity]: Color3 } = {
     Error = COLORS.Off,
@@ -49,6 +59,9 @@ local runs: { DynoRun } = {} -- Newest last
 local selectedA: number? = nil
 local selectedB: number? = nil
 local running = false
+local currentTune: EngineTypes.EcuTune = table.clone(EngineEcu.DEFAULT_TUNE)
+local tuneListener: ((EngineTypes.EcuTune) -> ())? = nil
+local tuneLabels: { [string]: TextLabel } = {}
 
 local graph: DynoGraph.Graph? = nil
 local buildLabel: TextLabel? = nil
@@ -126,8 +139,8 @@ local function RenderStats(a: DynoRun?, b: DynoRun?)
     grid:ClearAllChildren()
 
     local layout = Instance.new("UIGridLayout")
-    layout.CellSize = UDim2.fromOffset(166, 20)
-    layout.CellPadding = UDim2.fromOffset(4, 4)
+    layout.CellSize = UDim2.fromOffset(166, 17)
+    layout.CellPadding = UDim2.fromOffset(4, 3)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = grid
 
@@ -173,7 +186,13 @@ local function RenderStats(a: DynoRun?, b: DynoRun?)
     Row("Torque band (90%)", function(run) return if run.HasCurve then BandText(run.TorqueBand) else "-" end)
     Row("Avg power in band", function(run) return if run.HasCurve then Hp(run.AveragePowerInBand) else "-" end,
         if comparison then Signed(Units.WattsToHorsepower(comparison.AveragePowerInBandDelta), "%.1f hp") else nil)
+    Row("Heat to coolant @ peak", function(run) return if run.HasCurve then string.format("%.0f kW", run.HeatToCoolantAtPeakPower / 1000) else "-" end)
     Row("Rev limit", function(run) return Rpm(run.Settings.RevLimitRpm) end)
+    Row("Tune", function(run)
+        local fuel = FuelConfig.Get(run.Tune.FuelGrade)
+        local octane = if fuel then tostring(fuel.Octane) else "?"
+        return string.format("%s AKI, %+.0f°, λ %.2f%s", octane, run.Tune.SparkOffset, run.Tune.WotLambda, if run.Tune.KnockControl then "" else ", no KC")
+    end)
 end
 
 local function RenderWarnings(a: DynoRun?, b: DynoRun?)
@@ -322,6 +341,7 @@ function DynoController.RunDyno()
                 Name = assembly.Name,
                 Parts = assembly.Parts,
                 Settings = assembly.Settings,
+                Tune = currentTune,
             })
         end)
         running = false
@@ -348,6 +368,49 @@ function DynoController.RunDyno()
         end
         RenderBuild()
     end)
+end
+
+--TUNE--
+
+local function RenderTune()
+    local tune = currentTune
+    local fuel = FuelConfig.Get(tune.FuelGrade)
+    local function Set(key: string, text: string)
+        local label = tuneLabels[key]
+        if label then label.Text = text end
+    end
+    Set("Fuel", if fuel then `Fuel: {fuel.Name}` else "Fuel: ?")
+    Set("Spark", string.format("Spark offset: %+.0f°", tune.SparkOffset))
+    Set("Lambda", string.format("Full-load lambda: %.2f (AFR %.1f)", tune.WotLambda, tune.WotLambda * (if fuel then fuel.StoichiometricAfr else 14.7)))
+    Set("Knock", `Knock control: {if tune.KnockControl then "on" else "OFF"}`)
+    Set("Overrun", `Overrun fuel cut: {if tune.OverrunFuelCut then "on" else "off"}`)
+end
+
+local function ChangeTune(change: (EngineTypes.EcuTune) -> ())
+    local tune = table.clone(currentTune)
+    change(tune)
+    tune.SparkOffset = math.clamp(tune.SparkOffset, -EngineAssembly.MAX_SPARK_OFFSET, EngineAssembly.MAX_SPARK_OFFSET)
+    tune.WotLambda = math.clamp(math.floor(tune.WotLambda * 100 + 0.5) / 100, EngineAssembly.WOT_LAMBDA_MIN, EngineAssembly.WOT_LAMBDA_MAX)
+    currentTune = tune
+    RenderTune()
+    if tuneListener then tuneListener(table.clone(tune)) end
+end
+
+local function CycleFuel(direction: number)
+    ChangeTune(function(tune)
+        local order = FuelConfig.GRADE_ORDER
+        local index = table.find(order, tune.FuelGrade) or 1
+        tune.FuelGrade = order[(index - 1 + direction) % #order + 1]
+    end)
+end
+
+function DynoController.GetTune(): EngineTypes.EcuTune
+    return table.clone(currentTune)
+end
+
+-- The bench listens so its engine runs the same tune
+function DynoController.SetTuneListener(listener: ((EngineTypes.EcuTune) -> ())?)
+    tuneListener = listener
 end
 
 --OPEN AND CLOSE--
@@ -413,12 +476,55 @@ local function BuildGui(playerGui: PlayerGui)
     local historyTitle = Label(runPanel, "Recent runs (A solid, B dashed)", 14, COLORS.Text, Enum.Font.GothamBold)
     historyTitle.LayoutOrder = 6
 
-    local history = Instance.new("Frame")
+    local history = Instance.new("ScrollingFrame")
     history.BackgroundTransparency = 1
-    history.Size = UDim2.new(1, 0, 0, HISTORY_SIZE * 52)
+    history.BorderSizePixel = 0
+    history.Size = UDim2.new(1, 0, 0, VISIBLE_HISTORY_ROWS * 52)
+    history.CanvasSize = UDim2.new()
+    history.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    history.ScrollBarThickness = 4
     history.LayoutOrder = 7
     history.Parent = runPanel
     historyList = history
+
+    local tuneTitle = Label(runPanel, "ECU tune (applies to the bench too)", 14, COLORS.Text, Enum.Font.GothamBold)
+    tuneTitle.LayoutOrder = 8
+    local tuneRows: { { any } } = {
+        { "Fuel", function() CycleFuel(-1) end, function() CycleFuel(1) end },
+        { "Spark", function() ChangeTune(function(tune) tune.SparkOffset -= SPARK_STEP end) end, function() ChangeTune(function(tune) tune.SparkOffset += SPARK_STEP end) end },
+        { "Lambda", function() ChangeTune(function(tune) tune.WotLambda -= LAMBDA_STEP end) end, function() ChangeTune(function(tune) tune.WotLambda += LAMBDA_STEP end) end },
+        { "Knock", nil, function() ChangeTune(function(tune) tune.KnockControl = not tune.KnockControl end) end },
+        { "Overrun", nil, function() ChangeTune(function(tune) tune.OverrunFuelCut = not tune.OverrunFuelCut end) end },
+    }
+    for index, entry in tuneRows do
+        local row = Instance.new("Frame")
+        row.BackgroundTransparency = 1
+        row.Size = UDim2.new(1, 0, 0, 28)
+        row.LayoutOrder = 8 + index
+        row.Parent = runPanel
+
+        local text = Label(row, "", 13, COLORS.Text)
+        text.Size = UDim2.new(1, -96, 1, 0)
+        text.TextTruncate = Enum.TextTruncate.AtEnd
+        tuneLabels[entry[1]] = text
+
+        local minus, plus = entry[2], entry[3]
+        local function Small(caption: string, x: number, width: number, onActivated: () -> ())
+            local button = Button(row, caption, COLORS.Track)
+            button.TextSize = 14
+            button.AnchorPoint = Vector2.new(1, 0)
+            button.Size = UDim2.fromOffset(width, 28)
+            button.Position = UDim2.new(1, x, 0, 0)
+            button.Activated:Connect(onActivated)
+        end
+        if minus then
+            Small("-", -48, 42, minus)
+            Small("+", 0, 42, plus)
+        else
+            Small("Toggle", 0, 90, plus)
+        end
+    end
+    RenderTune()
 
     -- Curves
     local curvePanel = Panel(root, "Curves", UDim2.fromOffset(354, 12), UDim2.fromOffset(700, 560))

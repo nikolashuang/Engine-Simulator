@@ -9,6 +9,9 @@ export type CurvePoint = {
     Rpm: number,
     Torque: number, -- N*m at the crank (brake)
     Power: number, -- W, from Torque * angular speed
+    Lambda: number,
+    SparkAdvance: number, -- deg BTDC fired
+    KnockRetard: number, -- deg pulled by knock control
 }
 
 -- RPM range where a curve stays at or above a share of its peak, around the peak
@@ -33,6 +36,7 @@ export type DynoRun = {
     Name: string,
     Parts: EngineTypes.AssemblyParts,
     Settings: EngineTypes.AssemblySettings,
+    Tune: EngineTypes.EcuTune,
     Outcome: EngineTypes.AssemblyOutcome,
     HasCurve: boolean, -- False when the build cannot be assembled
     Displacement: number, -- m^3, 0 without a curve
@@ -45,6 +49,7 @@ export type DynoRun = {
     TorqueBand: Band, -- Torque at or above BAND_FRACTION of peak
     PowerBand: Band, -- Power at or above BAND_FRACTION of peak
     AveragePowerInBand: number, -- W, mean power across PowerBand (area under the curve / width)
+    HeatToCoolantAtPeakPower: number, -- W the cooling system must remove at peak power (fuel share + friction)
     Warnings: { ReportWarning },
 }
 
@@ -62,11 +67,12 @@ export type Comparison = {
     Points: { ComparisonPoint }, -- Over the RPM range both runs cover
 }
 
--- What a client may ask for: parts and settings only, never numbers about the result
+-- What a client may ask for: parts, settings and tune only, never numbers about the result
 export type DynoRequest = {
     Name: string,
     Parts: EngineTypes.AssemblyParts,
     Settings: EngineTypes.AssemblySettings,
+    Tune: EngineTypes.EcuTune,
 }
 
 return {}
