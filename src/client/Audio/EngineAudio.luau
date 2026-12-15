@@ -38,7 +38,7 @@ export type Voice = {
     Profile: SoundProfile?,
 }
 
-local MASTER_VOLUME = 1 -- Scales every engine sound; lower to make the bench quieter
+local MASTER_VOLUME = 1.5 -- Scales every engine sound; lower to make the bench quieter
 local STOPPED_RPM = 30 -- Below this the engine is treated as stopped
 local MOTORING_VOLUME_FRACTION = 0.15 -- Cranking or spinning down: mechanical noise only
 local SMOOTHING_RATE = 12 -- 1/s, how fast loudness and tone follow the engine (avoids clicks)

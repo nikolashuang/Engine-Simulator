@@ -13,6 +13,7 @@ Units.CUBIC_METERS_PER_LITER = 0.001
 Units.CUBIC_METERS_PER_CC = 0.000001
 Units.METERS_PER_MILLIMETER = 0.001
 Units.METERS_PER_MILE = 1609.344 -- International mile
+Units.CUBIC_METERS_PER_US_GALLON = 3.785411784e-3
 
 --LENGTH AND VOLUME--
 
@@ -104,6 +105,21 @@ end
 
 function Units.KilogramsPerSecondToGramsPerSecond(kilogramsPerSecond: number): number
     return kilogramsPerSecond * 1000
+end
+
+--FUEL ECONOMY--
+
+function Units.CubicMetersToUsGallons(cubicMeters: number): number
+    return cubicMeters / Units.CUBIC_METERS_PER_US_GALLON
+end
+
+-- Distance per fuel volume (m per m^3) to litres per 100 km
+function Units.MetersPerCubicMeterToLitersPer100Km(metersPerCubicMeter: number): number
+    return 1e8 / metersPerCubicMeter
+end
+
+function Units.MetersPerCubicMeterToMilesPerGallon(metersPerCubicMeter: number): number
+    return metersPerCubicMeter * Units.CUBIC_METERS_PER_US_GALLON / Units.METERS_PER_MILE
 end
 
 --SPEED--

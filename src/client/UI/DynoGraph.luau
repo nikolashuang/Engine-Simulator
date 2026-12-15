@@ -9,6 +9,7 @@ export type Series = {
     Name: string,
     Color: Color3,
     Points: { Vector2 }, -- X = RPM, Y = value in display units
+    Dashed: boolean?, -- Drawn dashed, for a comparison run
 }
 
 export type Graph = {
@@ -22,6 +23,8 @@ export type Graph = {
 
 local PLOT_PADDING = { Left = 46, Right = 46, Top = 26, Bottom = 30 }
 local LINE_THICKNESS = 2
+local DASH_LENGTH = 6
+local DASH_GAP = 5
 local GRID_COLOR = Color3.fromRGB(55, 58, 66)
 local AXIS_TEXT_COLOR = Color3.fromRGB(170, 175, 185)
 
@@ -52,6 +55,25 @@ local function DrawSegment(parent: Instance, from: Vector2, to: Vector2, color: 
     segment.Position = UDim2.fromOffset((from.X + to.X) / 2, (from.Y + to.Y) / 2)
     segment.Rotation = math.deg(math.atan2(delta.Y, delta.X))
     segment.Parent = parent
+end
+
+local function DrawDashed(parent: Instance, from: Vector2, to: Vector2, color: Color3, offset: number): number
+    local delta = to - from
+    local length = delta.Magnitude
+    if length < 0.5 then return offset end
+
+    local direction = delta / length
+    local period = DASH_LENGTH + DASH_GAP
+    local position = -offset
+    while position < length do
+        local dashStart = math.max(position, 0)
+        local dashEnd = math.min(position + DASH_LENGTH, length)
+        if dashEnd > dashStart then
+            DrawSegment(parent, from + direction * dashStart, from + direction * dashEnd, color)
+        end
+        position += period
+    end
+    return (offset + length) % period
 end
 
 function DynoGraph.Create(parent: Instance, size: Vector2): Graph
@@ -104,25 +126,31 @@ local function NiceCeiling(value: number): number
     return 10 * magnitude
 end
 
--- leftSeries use the left axis, rightSeries the right axis; each axis scales to its own maximum
-function DynoGraph.Draw(graph: Graph, leftSeries: Series, rightSeries: Series, minX: number, maxX: number)
+-- Left series use the left axis, right series the right axis; each axis scales to the largest
+-- value of its series. The first series on each side names the axis and colours its labels.
+function DynoGraph.Draw(graph: Graph, leftSeries: { Series }, rightSeries: { Series }, minX: number, maxX: number)
     graph.Lines:ClearAllChildren()
     graph.MinX = minX
     graph.MaxX = maxX
+    if #leftSeries == 0 or #rightSeries == 0 or maxX <= minX then return end
 
     -- Design-space pixels; AbsoluteSize is unreliable before the first layout pass and includes UIScale
     local plotSize = Vector2.new(graph.Plot.Size.X.Offset, graph.Plot.Size.Y.Offset)
 
-    local function AxisMax(series: Series): number
+    local function AxisMax(seriesList: { Series }): number
         local maximum = 0
-        for _, point in series.Points do
-            maximum = math.max(maximum, point.Y)
+        for _, series in seriesList do
+            for _, point in series.Points do
+                maximum = math.max(maximum, point.Y)
+            end
         end
         return NiceCeiling(maximum * 1.05)
     end
 
     local leftMax = AxisMax(leftSeries)
     local rightMax = AxisMax(rightSeries)
+    local leftAxis = leftSeries[1]
+    local rightAxis = rightSeries[1]
 
     local function ToPixel(x: number, y: number, axisMax: number): Vector2
         local px = (x - minX) / (maxX - minX) * plotSize.X
@@ -142,27 +170,36 @@ function DynoGraph.Draw(graph: Graph, leftSeries: Series, rightSeries: Series, m
         line.Position = UDim2.fromOffset(0, y)
         line.Parent = graph.Lines
 
-        MakeLabel(graph.Lines, string.format("%d", leftMax * fraction), UDim2.fromOffset(-6, y), Vector2.new(1, 0.5), leftSeries.Color)
-        MakeLabel(graph.Lines, string.format("%d", rightMax * fraction), UDim2.new(1, 6, 0, y), Vector2.new(0, 0.5), rightSeries.Color)
+        MakeLabel(graph.Lines, string.format("%d", leftMax * fraction), UDim2.fromOffset(-6, y), Vector2.new(1, 0.5), leftAxis.Color)
+        MakeLabel(graph.Lines, string.format("%d", rightMax * fraction), UDim2.new(1, 6, 0, y), Vector2.new(0, 0.5), rightAxis.Color)
     end
 
-    local rpmStep = 1000
+    local rpmStep = if maxX - minX > 12000 then 2000 else 1000
     for rpm = math.ceil(minX / rpmStep) * rpmStep, maxX, rpmStep do
         local x = (rpm - minX) / (maxX - minX) * plotSize.X
         MakeLabel(graph.Lines, string.format("%d", rpm / 1000), UDim2.new(0, x, 1, 6), Vector2.new(0.5, 0), AXIS_TEXT_COLOR)
     end
     MakeLabel(graph.Lines, "RPM x1000", UDim2.new(0.5, 0, 1, 18), Vector2.new(0.5, 0), AXIS_TEXT_COLOR, 11)
-    MakeLabel(graph.Lines, leftSeries.Name, UDim2.fromOffset(0, -18), Vector2.new(0, 0), leftSeries.Color)
-    MakeLabel(graph.Lines, rightSeries.Name, UDim2.new(1, 0, 0, -18), Vector2.new(1, 0), rightSeries.Color)
+    MakeLabel(graph.Lines, leftAxis.Name, UDim2.fromOffset(0, -18), Vector2.new(0, 0), leftAxis.Color)
+    MakeLabel(graph.Lines, rightAxis.Name, UDim2.new(1, 0, 0, -18), Vector2.new(1, 0), rightAxis.Color)
 
     -- Curves
-    for _, entry in { { leftSeries, leftMax }, { rightSeries, rightMax } } do
-        local series = entry[1] :: Series
-        local axisMax = entry[2] :: number
-        for index = 2, #series.Points do
-            local a = series.Points[index - 1]
-            local b = series.Points[index]
-            DrawSegment(graph.Lines, ToPixel(a.X, a.Y, axisMax), ToPixel(b.X, b.Y, axisMax), series.Color)
+    for _, side in { { leftSeries, leftMax }, { rightSeries, rightMax } } do
+        local seriesList = side[1] :: { Series }
+        local axisMax = side[2] :: number
+        for _, series in seriesList do
+            local dashOffset = 0
+            for index = 2, #series.Points do
+                local a = series.Points[index - 1]
+                local b = series.Points[index]
+                local from = ToPixel(a.X, a.Y, axisMax)
+                local to = ToPixel(b.X, b.Y, axisMax)
+                if series.Dashed then
+                    dashOffset = DrawDashed(graph.Lines, from, to, series.Color, dashOffset)
+                else
+                    DrawSegment(graph.Lines, from, to, series.Color)
+                end
+            end
         end
     end
 end

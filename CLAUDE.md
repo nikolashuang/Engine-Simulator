@@ -7,7 +7,8 @@ Phase 1 done: steady-state NA four-stroke inline engine model + dyno sweep.
 Phase 2 done: dynamic engine (`EngineSimulator.Step/Advance`, 1/240 s fixed step): inertia, throttle + manifold, load, idle PI, start/stall, rev limiter.
 Phase 3 done: modular assembly. Parts catalogue + frozen registry, `EngineAssembly.Build` derives the config (CR, VE, backpressure, inertia, limits) and grades it CannotAssemble/Unreliable/PoorPerformance/Compatible.
 Pulled forward at Nikolas's request: Supersport 600 bike engine (own parts family) and a first slice of Phases 8-9 (`VehicleSimulator`: clutch, gears E/Q, point-mass car and bike, km/h or mph in the bench).
-Next: Phase 4, dyno interface. Work one phase at a time and stop for Nikolas's review after each. See docs/ARCHITECTURE.md "Next milestone".
+Phase 4 done (awaiting review): dyno room. Server-authoritative `DynoService` (`Remotes.RunDyno`), pure `Simulation/Dyno` logic, client `DynoController` (G) with run history, A/B overlay, figures and merged warnings.
+Next: Phase 5, ECU. Work one phase at a time and stop for Nikolas's review after each. See docs/ARCHITECTURE.md "Next milestone".
 
 ## Non-negotiables
 - Simulation is pure Luau: modules under `src/shared/Simulation` never touch `game`, Instances, RemoteEvents, UI or frame events.
@@ -38,8 +39,10 @@ Next: Phase 4, dyno interface. Work one phase at a time and stop for Nikolas's r
 - `EngineAssembly`: `Build(assembly, registry?)` -> `AssemblyResult {Outcome, Issues, Derived, Config?}`, `ReplacePart`, `WithSettings`.
 - `Components/ComponentTypes`, `ComponentConfig` (catalogue; ids are permanent), `ComponentRegistry` (`Default`, `Build`, `Get`, typed getters).
 - `Engine/FuelConfig`, `Engine/ReferenceEngineConfig`, `Engine/AssemblyConfig` (shared base calibration, presets incl. Bike): data.
-- `Simulation/Vehicle/VehicleSimulator`: `NewState(engineConfig)`, `NewInput`, `Shift(vehicle, state, ±1)`, `Step(vehicle, engine, state, input, dt)`, `Advance`. Only touches the engine through `EngineSimulator.Step` and `LoadTorque`. `Vehicle/VehicleConfig`: Hatchback, Supersport.
-- Client: `Controllers/EngineBenchController` (test bench UI with build picker; I ignition, R starter, W throttle, S brake, E/Q shift, U km/h-mph, T reset; client-side preview), `UI/DynoGraph`, `Audio/EngineAudio` + `Audio/EngineSoundConfig` (engine loop pitched by RPM, loudness by manifold pressure, two-player crossfade loop, `MASTER_VOLUME`; Audio API, presentation only).
+- `Simulation/Dyno`: `DynoTypes`, `DynoRequest.Sanitize` (client input), `DynoReport` (`Create`, `GetBand`, `GetAveragePower`, `CollectWarnings`, `Compare`), `DynoSession` (`New`, `Run(session, raw, now)`, history 8, 1 s rate limit).
+- Server: `Services/DynoService` owns a DynoSession per player and the `Remotes.RunDyno` RemoteFunction.
+- `Simulation/Vehicle/VehicleSimulator`: `NewState(engineConfig)`, `NewInput`, `Shift(vehicle, state, ±1)` (downshifts rev-matched by a throttle blip), `Step(vehicle, engine, state, input, dt)`, `Advance`. Only touches the engine through `EngineSimulator.Step` and `LoadTorque`. `Vehicle/VehicleConfig`: Hatchback, Supersport.
+- Client: `Controllers/DynoController` (dyno room: G open/close, Enter run; A solid / B dashed overlay), `UI/Widgets` (shared colours and panels), `Controllers/EngineBenchController` (test bench UI with build picker; I ignition, R starter, W throttle, S brake, E/Q shift, U km/h-mph, T reset; client-side preview), `UI/DynoGraph`, `UI/Tachometer` (analog rpm dial), `Audio/EngineAudio` + `Audio/EngineSoundConfig` (engine loop pitched by RPM, loudness by manifold pressure, two-player crossfade loop, `MASTER_VOLUME`; Audio API, presentation only).
 
 ## Testing
 - `lune run tests/run` (exit code 1 on failure), or in Studio: `require(game:GetService("ServerStorage").TestEnvironment.tests.RunInStudio)()`. Add new suites to `tests/TestSuites.luau`. Studio caches required modules within an edit session, so after Rojo syncs changes, require from a fresh `TestEnvironment:Clone()` (or restart the session) to test the new code.

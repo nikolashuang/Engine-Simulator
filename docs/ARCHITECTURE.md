@@ -20,6 +20,11 @@ src/shared/                          -> ReplicatedStorage.Shared (Rojo)
   Simulation/Vehicle/                pure Luau; drives an engine only through EngineInput.LoadTorque
     VehicleTypes.luau                vehicle, drivetrain, input and state types
     VehicleSimulator.luau            clutch, gearbox, point-mass vehicle: Step / Advance / Shift
+  Simulation/Dyno/                   pure Luau; the dyno room's logic, run on the server
+    DynoTypes.luau                   DynoRequest, DynoRun, bands, comparison, report warnings
+    DynoRequest.luau                 checks and cleans a request from a client (shapes and ranges only)
+    DynoReport.luau                  run report: power/torque bands, average power in band, merged warnings, A/B comparison
+    DynoSession.luau                 one player's dyno: rate limit, build, sweep, last 8 runs
   Components/                        pure data + read-only index
     ComponentTypes.luau              part definition types, player-owned instance type
     ComponentConfig.luau             fictional parts catalogue (permanent ids)
@@ -30,10 +35,16 @@ src/shared/                          -> ReplicatedStorage.Shared (Rojo)
     AssemblyConfig.luau              shared calibration for assembled engines, preset builds (incl. Supersport 600)
   Vehicle/
     VehicleConfig.luau               fictional test vehicles: Hatchback (car), Supersport (motorcycle)
+src/server/                          -> ServerScriptService
+  main.server.luau                   entry point, starts services
+  Services/DynoService               Remotes.RunDyno (RemoteFunction): one DynoSession per player
 src/client/
   main.client.luau                   entry point, wires controllers
   Controllers/EngineBenchController  in-game engine test bench (client preview)
+  Controllers/DynoController         dyno room (G): server runs, history, A/B overlay, figures, warnings
+  UI/Widgets                         shared colours, panels, labels, buttons, scaled root
   UI/DynoGraph                       Frame-based torque/power plot
+  UI/Tachometer                      analog rpm dial (Frames, 270 degree sweep, red zone from the limiter)
   Audio/EngineAudio                  engine sound: AudioPlayer -> AudioEqualizer -> AudioDeviceOutput
   Audio/EngineSoundConfig            sound profiles (Car, Motorcycle): asset, recorded RPM (calibration)
 tests/                               test suites; Lune (`lune run tests/run`) and Studio (ServerStorage.TestEnvironment)
@@ -43,7 +54,9 @@ scripts/PresetBuilds.luau            generates docs/PresetBuilds.md (every prese
 scripts/VehicleRuns.luau             generates docs/VehicleRuns.md (0-60, 0-100, quarter mile, top speed)
 ```
 
-Only modules the current phase needs are created. The engine test bench is a client-side, non-authoritative preview for development; the server-authoritative DynoService comes with Phase 4.
+Only modules the current phase needs are created. The engine test bench is a client-side, non-authoritative preview for development; its quick sweep stays as a developer tool. Dyno results players see come from the server-authoritative DynoService.
+
+Dyno room flow: `DynoController` sends `{Name, Parts, Settings}` with `Remotes.RunDyno:InvokeServer` -> `DynoService` -> `DynoSession.Run`: `DynoRequest.Sanitize` (drops anything else) -> `EngineAssembly.Build` -> `EngineDyno.RunSweep` -> `DynoReport.Create` -> `{Ok, Run?, Error?}`.
 
 ## Data flow
 
@@ -141,13 +154,18 @@ Other layouts remain possible: `Layout` is a string union, cylinder count is a p
 | 2026-12-15 | Bench keys: R starter, S brake, T reset (were S, Space, R) | Nikolas's request |
 | 2026-12-15 | Engine sound is one looping recording per vehicle kind, PlaybackSpeed = RPM / RecordedRpm, loudness from manifold pressure and RPM, treble cut off-throttle; built on the Audio API (AudioPlayer/Wire), not Sound | Roblox's current audio API. Sound is client-only presentation and never feeds the simulation. Recorded RPM is tuned by ear; layered multi-RPM samples can replace single loops later |
 | 2026-12-15 | Sound assets: free Creator Store audio (car: Roblox Resources "Car-Engine-Loop"; bike: an uploader-made inline-4 loop) | Avoided uploads that are recordings of named real cars or ripped from other games |
+| 2026-12-15 | Downshifts stay physical (Nikolas chose this over snapping rpm to road speed): the clutch locks within ~0.1 s on normal downshifts and the wheels can drive the engine past the limiter (money shift, no damage yet); when the drive tyre cannot carry the torque it slides until the engine catches up, shown as "Wheel skid (engine braking)", and the gauge reads to 1.3x mechanical max with an OVER-REV status | Snapping would take speed out of the vehicle in one step, far beyond tyre grip (bike into 1st at 195 km/h: -15 km/h in 1/240 s) |
+| 2026-12-15 | Phase 4 dyno room: the client sends only parts and settings through one RemoteFunction (`Remotes.RunDyno`); the server sanitizes, builds, sweeps and returns a plain DynoRun. Logic lives in pure `Simulation/Dyno` modules so Lune tests cover it; `DynoService` only owns sessions and the remote | Server authority over results without making the logic untestable |
+| 2026-12-15 | Dyno runs live in memory, 8 per player, 1 s minimum between runs; saving runs waits for Phase 12 persistence. The bench stays as a developer tool next to the dyno room (G toggles) | Open questions from the Phase 4 plan answered with the lowest-commitment option; easy to change |
+| 2026-12-15 | Power band and torque band = contiguous RPM range around the peak at or above 90% of it (edges interpolated); "average power in band" = area under the power curve over that band / width | Common dyno-sheet figures that reward a wide band, not just a peak |
+| 2026-12-15 | Downshifts are rev-matched (`Drivetrain.RevMatchDownshifts`): the simulator blips the throttle and holds the clutch out until the engine reaches the new gear's speed, so the rpm snaps to road speed on normal downshifts | Nikolas wanted rpm to follow road speed on downshifts; the blip is what real drivers (heel-and-toe) and bike quickshifters do, so it needs no force beyond tyre grip. Can be turned off per vehicle when a manual clutch/throttle model arrives |
 | 2026-12-15 | Engine loops play on two AudioPlayers that crossfade (equal power, 0.4 s of clip time) over a per-profile loop region instead of `Looping`; per-profile Volume evens out the recordings' loudness (measured RMS car 0.06, bike 0.26) and `MASTER_VOLUME` in EngineAudio scales all engine sound; an optional measured `PitchCurve` per profile cancels pitch drift inside a recording (the bike clip rises about 8% over its length) | The downloaded clips are not cut to loop cleanly (the bike clip has a blip at 7.1 s and a jump at the seam), which was heard as a periodic hiccup; the bike was about 4x louder than the car |
 
-## Next milestone: Phase 4, dyno interface
+## Next milestone: Phase 5, ECU
 
-From the design doc: dyno testing service, performance curve generation, torque and horsepower visualization, peak statistics, comparative dyno runs, engineering warnings. Simple functional interface before visual polish.
+From the design doc: fuel maps, ignition timing, rev limits, launch control, boost control (Phase 7 hardware), AFR targets, tuning tradeoffs. Rough plan, to agree with Nikolas before starting:
 
-- Server-authoritative `DynoService`: the client requests a run for an assembly (part ids + settings), the server builds it with `EngineAssembly.Build` and runs `EngineDyno.RunSweep`. The client never sends a config or result numbers.
-- Comparative runs: keep the last few runs and overlay two of them.
-- Warnings: dyno warnings plus the assembly issues, in one list.
-- Open questions for Nikolas before starting: whether the bench stays as a developer tool next to the dyno UI, and whether saved runs persist (DataStore) now or in Phase 12.
+- `EcuSettings` separate from the assembly: lambda target map (RPM x load) replacing the fixed 0.88, ignition advance map with an MBT/knock model, rev limiter (moves out of AssemblySettings), idle target, overrun fuel cut.
+- Knock needs a simple end-gas model (CR, intake temperature, fuel octane, advance) so timing has a real trade-off; this replaces the "MBT timing assumed" limitation.
+- Dyno room gains an ECU panel and runs comparisons between maps.
+- Open questions: fuel octane options, whether launch control lands now or with drag racing (Phase 10).

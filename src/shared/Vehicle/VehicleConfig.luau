@@ -34,6 +34,8 @@ VehicleConfig.Hatchback = {
         ClutchEngageFullRpm = 3000,
         ClutchReleaseRpm = 1250,
         ShiftTime = 0.30,
+        RevMatchDownshifts = true, -- Heel-and-toe
+        RevMatchMaxTime = 0.6, -- (estimate)
     },
 } :: VehicleConfiguration
 
@@ -59,6 +61,8 @@ VehicleConfig.Supersport = {
         ClutchEngageFullRpm = 10000,
         ClutchReleaseRpm = 2500,
         ShiftTime = 0.08, -- Quickshifter
+        RevMatchDownshifts = true, -- Quickshifter auto-blip
+        RevMatchMaxTime = 0.35, -- (estimate)
     },
 } :: VehicleConfiguration
 

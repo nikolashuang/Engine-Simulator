@@ -54,14 +54,14 @@ local EngineSoundConfig = {}
 
 EngineSoundConfig.Car = {
     Asset = "rbxassetid://80317022777602",
-    RecordedRpm = 2500, -- (calibration)
+    RecordedRpm = 3000, -- (calibration) raised from 2500 for a deeper note
     MinPlaybackSpeed = 0.1,
     MaxPlaybackSpeed = 4,
     Volume = 0.6, -- (calibration)
     IdleVolumeFraction = 0.35,
     OverrunMuffleDb = -9,
-    LowGainDb = 0,
-    HighGainDb = 0,
+    LowGainDb = 4, -- (calibration) deeper tone
+    HighGainDb = -2, -- (calibration)
     LoopStart = 0.1,
     LoopEnd = 9.0, -- Clip is 9.17 s
     Crossfade = 0.4,

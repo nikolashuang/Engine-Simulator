@@ -20,6 +20,11 @@ export type DrivetrainConfiguration = {
     ClutchEngageFullRpm: number,
     ClutchReleaseRpm: number,
     ShiftTime: number, -- s with no drive (and no combustion) while changing gear
+    -- Rev-matched downshifts (auto-blipper on a bike quickshifter, heel-and-toe in a car): while the
+    -- clutch is out the throttle is blipped until the engine reaches the new gear's speed, or the
+    -- limiter, or RevMatchMaxTime has passed. The clutch then engages with little slip.
+    RevMatchDownshifts: boolean,
+    RevMatchMaxTime: number, -- s a downshift may wait for the blip
 }
 
 export type VehicleConfiguration = {
@@ -58,6 +63,8 @@ export type VehicleState = {
     Gear: number, -- 0 = neutral
     TargetGear: number, -- Gear being shifted into
     ShiftTimer: number, -- s left in the current shift, 0 when not shifting
+    ShiftElapsed: number, -- s since the current shift started
+    RevMatching: boolean, -- Blipping the throttle during a downshift this step
 
     Speed: number, -- m/s, never negative (no reverse)
     Distance: number, -- m

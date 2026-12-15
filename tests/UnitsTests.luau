@@ -40,4 +40,12 @@ return function(test: TestRunner.TestContext)
         ExpectNear(Units.CubicMetersToLiters(0.002), 2)
         ExpectNear(Units.CubicMetersToCc(0.0006), 600)
     end)
+
+    test.Case("fuel economy", function()
+        -- 100 km on 5 L is 5 L/100 km and 47.04 mpg (US)
+        local metersPerCubicMeter = 100000 / 0.005
+        ExpectNear(Units.MetersPerCubicMeterToLitersPer100Km(metersPerCubicMeter), 5, 1e-9)
+        ExpectNear(Units.MetersPerCubicMeterToMilesPerGallon(metersPerCubicMeter), 47.04, 0.01)
+        ExpectNear(Units.CubicMetersToUsGallons(0.017034), 4.5, 1e-3)
+    end)
 end

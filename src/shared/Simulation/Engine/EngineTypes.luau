@@ -14,6 +14,7 @@ export type FuelDefinition = {
     Name: string,
     StoichiometricAfr: number, -- kg air per kg fuel
     LowerHeatingValue: number, -- J/kg
+    Density: number, -- kg/m^3 liquid, for volume-based economy figures
 }
 
 export type CombustionModel = {

@@ -84,5 +84,63 @@ for _, run in RUNS do
         Units.MetersPerSecondToKilometersPerHour(state.Speed), Units.MetersPerSecondToMilesPerHour(state.Speed), state.Gear))
 end
 
+--CRUISE ECONOMY--
+
+local CRUISE_SPEEDS = { 80, 100, 120 } -- km/h
+local CRUISE_SETTLE_TIME = 20 -- s before measuring
+local CRUISE_MEASURE_TIME = 30 -- s
+
+-- Holds a speed in top gear with a simple PI throttle (this script's driver, not part of the model)
+local function Cruise(preset: string, vehicleName: string, speed: number): (number, number)
+    local engine = EngineAssembly.Build((AssemblyConfig.Presets :: any)[preset]).Config
+    if not engine then error(`{preset} did not assemble`) end
+    local vehicle = (VehicleConfig :: any)[vehicleName]
+    local gear = #vehicle.Drivetrain.GearRatios
+
+    local state = VehicleSimulator.NewState(engine)
+    local input = VehicleSimulator.NewInput()
+    input.IgnitionOn = true
+    state.Engine.IsRunning = true
+    state.Gear = gear
+    state.TargetGear = gear
+    state.ClutchHeld = true
+    state.Speed = speed
+    state.Engine.AngularVelocity = speed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, gear)
+    state.Engine.Rpm = Units.RadiansPerSecondToRpm(state.Engine.AngularVelocity)
+
+    local integral = 0
+    local fuelStart, distanceStart = 0, 0
+    local settleSteps = math.floor(CRUISE_SETTLE_TIME / DT)
+    for step = 1, settleSteps + math.floor(CRUISE_MEASURE_TIME / DT) do
+        local error = speed - state.Speed
+        integral += error * DT
+        input.Throttle = math.clamp(0.05 + 0.2 * error + 0.05 * integral, 0, 1)
+        VehicleSimulator.Step(vehicle, engine, state, input, DT)
+        if step == settleSteps then
+            fuelStart = state.Engine.FuelUsed
+            distanceStart = state.Distance
+        end
+    end
+
+    local metersPerCubicMeter = (state.Distance - distanceStart) / ((state.Engine.FuelUsed - fuelStart) / engine.Fuel.Density)
+    return metersPerCubicMeter, state.Engine.Rpm
+end
+
+Add("")
+Add("## Cruise fuel economy")
+Add("")
+Add("Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The fuel mixture is fixed at lambda 0.88 everywhere until the Phase 5 ECU (real engines cruise near lambda 1.0 and would use roughly 12% less), and there is no overrun fuel cut, so coasting and idling burn fuel the real engine would not.")
+Add("")
+Add("| Engine | Vehicle | Speed | Engine speed | L/100 km | mpg (US) |")
+Add("| --- | --- | ---: | ---: | ---: | ---: |")
+for _, run in { { Preset = "Stock", Vehicle = "Hatchback" }, { Preset = "Bike", Vehicle = "Supersport" } } do
+    for _, kilometersPerHour in CRUISE_SPEEDS do
+        local metersPerCubicMeter, rpm = Cruise(run.Preset, run.Vehicle, Units.KilometersPerHourToMetersPerSecond(kilometersPerHour))
+        Add(string.format("| %s | %s | %d km/h (%.0f mph) | %.0f rpm | %.1f | %.1f |", run.Preset, run.Vehicle, kilometersPerHour,
+            Units.MetersPerSecondToMilesPerHour(Units.KilometersPerHourToMetersPerSecond(kilometersPerHour)), rpm,
+            Units.MetersPerCubicMeterToLitersPer100Km(metersPerCubicMeter), Units.MetersPerCubicMeterToMilesPerGallon(metersPerCubicMeter)))
+    end
+end
+
 fs.writeFile(OUTPUT_PATH, table.concat(lines, "\n"))
 print(`Wrote {OUTPUT_PATH}`)

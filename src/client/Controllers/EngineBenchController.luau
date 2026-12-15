@@ -38,28 +38,15 @@ local VehicleConfig = require(Shared.Vehicle.VehicleConfig)
 local ReferenceEngineConfig = require(Shared.Engine.ReferenceEngineConfig)
 local Units = require(Shared.Utilities.Units)
 local DynoGraph = require(script.Parent.Parent.UI.DynoGraph)
+local Tachometer = require(script.Parent.Parent.UI.Tachometer)
+local Widgets = require(script.Parent.Parent.UI.Widgets)
+local DynoController = require(script.Parent.DynoController)
 local EngineAudio = require(script.Parent.Parent.Audio.EngineAudio)
 local EngineSoundConfig = require(script.Parent.Parent.Audio.EngineSoundConfig)
 
-local COLORS = {
-    Background = Color3.fromRGB(18, 19, 23),
-    Panel = Color3.fromRGB(30, 32, 38),
-    Track = Color3.fromRGB(48, 51, 60),
-    Text = Color3.fromRGB(232, 234, 240),
-    Muted = Color3.fromRGB(150, 155, 168),
-    Accent = Color3.fromRGB(255, 170, 60),
-    On = Color3.fromRGB(80, 200, 120),
-    Off = Color3.fromRGB(200, 70, 70),
-    Torque = Color3.fromRGB(90, 170, 255),
-    Power = Color3.fromRGB(255, 120, 90),
-}
+local COLORS = Widgets.COLORS
 
-local OUTCOME_COLORS: { [EngineTypes.AssemblyOutcome]: Color3 } = {
-    Compatible = COLORS.On,
-    PoorPerformance = COLORS.Accent,
-    Unreliable = Color3.fromRGB(255, 120, 60),
-    CannotAssemble = COLORS.Off,
-}
+local OUTCOME_COLORS: { [EngineTypes.AssemblyOutcome]: Color3 } = Widgets.OUTCOME_COLORS
 
 local SLOT_TITLES: { [ComponentTypes.ComponentCategory]: string } = {
     Block = "Block",
@@ -73,12 +60,15 @@ local SLOT_TITLES: { [ComponentTypes.ComponentCategory]: string } = {
     Flywheel = "Flywheel",
 }
 
-local DESIGN_SIZE = Vector2.new(1480, 600)
+local DESIGN_SIZE = Vector2.new(1480, 880)
 local REV_LIMIT_STEP = 100
 local MAX_ISSUES_SHOWN = 4
 
 local MAX_LOAD_TORQUE = 200 -- N*m, load slider range
 local MIN_GAUGE_MAX_RPM = 9500
+local TACHOMETER_SIZE = 240 -- px
+local GAUGE_HEADROOM = 1.3 -- Gauge end as a multiple of mechanical max
+local OVER_REV_MARGIN_RPM = 300 -- Above the limiter by more than this, the wheels are driving the engine
 local LAUNCH_SPEED = 0.1 -- m/s, the launch timer starts once the vehicle moves faster than this
 local VEHICLE_ORDER = { "Hatchback", "Supersport" }
 
@@ -119,6 +109,7 @@ local statusLabel: TextLabel? = nil
 local rpmLabel: TextLabel? = nil
 local rpmFill: Frame? = nil
 local graph: DynoGraph.Graph? = nil
+local tachometer: Tachometer.Dial? = nil
 local peaksLabel: TextLabel? = nil
 local titleLabel: TextLabel? = nil
 local subtitleLabel: TextLabel? = nil
@@ -137,63 +128,13 @@ local issuesLabel: TextLabel? = nil
 
 --UI HELPERS--
 
-local function Corner(parent: Instance, radius: number)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius)
-    corner.Parent = parent
-end
+local Corner = Widgets.Corner
 
-local function Label(parent: Instance, text: string, size: number, color: Color3, font: Enum.Font?): TextLabel
-    local label = Instance.new("TextLabel")
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextSize = size
-    label.TextColor3 = color
-    label.Font = font or Enum.Font.GothamMedium
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Size = UDim2.new(1, 0, 0, size + 6)
-    label.Parent = parent
-    return label
-end
+local Label = Widgets.Label
 
-local function Button(parent: Instance, text: string, color: Color3): TextButton
-    local button = Instance.new("TextButton")
-    button.AutoButtonColor = true
-    button.BackgroundColor3 = color
-    button.Text = text
-    button.TextColor3 = COLORS.Text
-    button.TextSize = 15
-    button.Font = Enum.Font.GothamBold
-    button.Size = UDim2.new(1, 0, 0, 34)
-    button.Parent = parent
-    Corner(button, 6)
-    return button
-end
+local Button = Widgets.Button
 
-local function Panel(parent: Instance, name: string, position: UDim2, size: UDim2): Frame
-    local frame = Instance.new("Frame")
-    frame.Name = name
-    frame.BackgroundColor3 = COLORS.Panel
-    frame.BorderSizePixel = 0
-    frame.Position = position
-    frame.Size = size
-    frame.Parent = parent
-    Corner(frame, 8)
-
-    local padding = Instance.new("UIPadding")
-    padding.PaddingTop = UDim.new(0, 12)
-    padding.PaddingBottom = UDim.new(0, 12)
-    padding.PaddingLeft = UDim.new(0, 12)
-    padding.PaddingRight = UDim.new(0, 12)
-    padding.Parent = frame
-
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 8)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Parent = frame
-
-    return frame
-end
+local Panel = Widgets.Panel
 
 -- Horizontal 0..1 slider. Returns a setter so keys can move it too.
 local function Slider(parent: Instance, layoutOrder: number, title: string, format: (number) -> string, onChanged: (number) -> ()): (number) -> ()
@@ -319,8 +260,8 @@ local function RunDyno()
     end
 
     DynoGraph.Draw(graph,
-        { Name = "Torque (N·m)", Color = COLORS.Torque, Points = torquePoints },
-        { Name = "Power (hp)", Color = COLORS.Power, Points = powerPoints },
+        { { Name = "Torque (N·m)", Color = COLORS.Torque, Points = torquePoints } },
+        { { Name = "Power (hp)", Color = COLORS.Power, Points = powerPoints } },
         result.Settings.StartRpm, result.Settings.EndRpm
     )
 
@@ -348,7 +289,9 @@ local function RefreshEngineInfo()
         gaugeCaptionLabel.Text = string.format("idle %d | rec. max %d | limiter %d | mech. max %d", limits.IdleRpm, limits.RecommendedMaxRpm, limits.RevLimitRpm, limits.MechanicalMaxRpm)
     end
 
-    gaugeMaxRpm = math.max(MIN_GAUGE_MAX_RPM, math.ceil(limits.MechanicalMaxRpm * 1.05 / 500) * 500)
+    -- Headroom above mechanical max so a money shift's over-rev stays visible
+    gaugeMaxRpm = math.max(MIN_GAUGE_MAX_RPM, math.ceil(limits.MechanicalMaxRpm * GAUGE_HEADROOM / 500) * 500)
+    if tachometer then Tachometer.SetRange(tachometer, gaugeMaxRpm, limits.RevLimitRpm) end
 
     for _, tick in gaugeTicks do
         tick:Destroy()
@@ -479,6 +422,7 @@ end
 
 local function SetAssembly(assembly: EngineTypes.EngineAssembly)
     currentAssembly = assembly
+    DynoController.SetAssembly(assembly)
     local result = EngineAssembly.Build(assembly, registry)
 
     if result.Config then
@@ -489,6 +433,7 @@ end
 
 local function SelectReference()
     currentAssembly = nil
+    DynoController.SetAssembly(nil)
     ApplyConfig(ReferenceEngineConfig.Inline4_2000)
     ShowAssemblyResult(nil)
 end
@@ -622,32 +567,10 @@ local function BuildGui(playerGui: PlayerGui)
     local gui = Instance.new("ScreenGui")
     gui.Name = "EngineBench"
     gui.ResetOnSpawn = false
-    gui.IgnoreGuiInset = true
+    gui.IgnoreGuiInset = false -- Keep panels clear of the Roblox top bar
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    local root = Instance.new("Frame")
-    root.Name = "Root"
-    root.BackgroundColor3 = COLORS.Background
-    root.BackgroundTransparency = 0.15
-    root.BorderSizePixel = 0
-    root.AnchorPoint = Vector2.new(0.5, 0.5)
-    root.Position = UDim2.fromScale(0.5, 0.5)
-    root.Size = UDim2.fromOffset(DESIGN_SIZE.X, DESIGN_SIZE.Y)
-    root.Parent = gui
-    Corner(root, 10)
-
-    local scale = Instance.new("UIScale")
-    scale.Parent = root
-    local function FitToScreen()
-        local camera = workspace.CurrentCamera
-        if not camera then return end
-        local viewport = camera.ViewportSize
-        scale.Scale = math.min(1, (viewport.X - 20) / DESIGN_SIZE.X, (viewport.Y - 20) / DESIGN_SIZE.Y)
-    end
-    FitToScreen()
-    if workspace.CurrentCamera then
-        workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(FitToScreen)
-    end
+    local root = Widgets.ScaledRoot(gui, DESIGN_SIZE)
 
     BuildAssemblyPanel(root)
 
@@ -683,9 +606,20 @@ local function BuildGui(playerGui: PlayerGui)
         input.DynoLoadTorque = value * MAX_LOAD_TORQUE
     end)
 
-    local dyno = Button(controls, "Run dyno sweep", COLORS.Torque)
-    dyno.LayoutOrder = 20
+    local dynoRow = Instance.new("Frame")
+    dynoRow.BackgroundTransparency = 1
+    dynoRow.Size = UDim2.new(1, 0, 0, 34)
+    dynoRow.LayoutOrder = 20
+    dynoRow.Parent = controls
+
+    local dyno = Button(dynoRow, "Quick sweep", COLORS.Torque)
+    dyno.Size = UDim2.new(0.5, -4, 1, 0)
     dyno.Activated:Connect(RunDyno)
+
+    local dynoRoom = Button(dynoRow, "Dyno room  [G]", COLORS.Power)
+    dynoRoom.Size = UDim2.new(0.5, -4, 1, 0)
+    dynoRoom.Position = UDim2.new(0.5, 4, 0, 0)
+    dynoRoom.Activated:Connect(DynoController.Toggle)
 
     local reset = Button(controls, "Reset engine  [T]", COLORS.Track)
     reset.LayoutOrder = 21
@@ -778,7 +712,9 @@ local function BuildGui(playerGui: PlayerGui)
         { "ManifoldPressure", "Manifold pressure" },
         { "AirFlow", "Air flow" },
         { "FuelFlow", "Fuel flow" },
-        { "FuelUsed", "Fuel used" },
+        { "FuelUsed", "Fuel used (since reset)" },
+        { "EconomyNow", "Economy (now)" },
+        { "EconomyTrip", "Economy (since reset)" },
         { "IdleValve", "Idle air valve" },
         { "PistonSpeed", "Mean piston speed" },
         { "Limiter", "Rev limiter" },
@@ -786,6 +722,17 @@ local function BuildGui(playerGui: PlayerGui)
     } do
         Readout(readoutList, #readoutList:GetChildren(), entry[1], entry[2])
     end
+
+    -- Analog tachometer, under the live readouts
+    local tachPanel = Panel(root, "Tachometer", UDim2.fromOffset(606, 600), UDim2.fromOffset(280, 268))
+    local dialHolder = Instance.new("Frame")
+    dialHolder.BackgroundTransparency = 1
+    dialHolder.Size = UDim2.new(1, 0, 1, 0)
+    dialHolder.Parent = tachPanel
+    local dial = Tachometer.New(dialHolder, TACHOMETER_SIZE)
+    dial.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+    dial.Frame.Position = UDim2.fromScale(0.5, 0.5)
+    tachometer = dial
 
     -- Dyno graph
     local dynoPanel = Panel(root, "Dyno", UDim2.fromOffset(898, 12), UDim2.fromOffset(570, 576))
@@ -819,6 +766,17 @@ end
 
 --LIVE UPDATE--
 
+-- Distance (or speed) over fuel volume (or volume flow), in the chosen unit system
+local function FormatEconomy(distance: number, fuelVolume: number): string
+    if distance < 1e-3 or fuelVolume <= 0 then return "-" end
+
+    local metersPerCubicMeter = distance / fuelVolume
+    if SPEED_UNITS[speedUnitIndex].Name == "mph" then
+        return string.format("%.1f mpg (US)", Units.MetersPerCubicMeterToMilesPerGallon(metersPerCubicMeter))
+    end
+    return string.format("%.1f L/100 km", Units.MetersPerCubicMeterToLitersPer100Km(metersPerCubicMeter))
+end
+
 local function UpdateReadouts()
     local rpm = state.Rpm
     local power = state.BrakeTorque * state.AngularVelocity
@@ -829,7 +787,10 @@ local function UpdateReadouts()
         rpmFill.BackgroundColor3 = if rpm > config.Limits.MechanicalMaxRpm then COLORS.Off elseif rpm > config.Limits.RecommendedMaxRpm then COLORS.Accent else COLORS.On
     end
     if statusLabel then
-        if state.RevLimiterActive and input.IgnitionOn then
+        if rpm > config.Limits.RevLimitRpm + OVER_REV_MARGIN_RPM then
+            statusLabel.Text = "OVER-REV"
+            statusLabel.TextColor3 = COLORS.Off
+        elseif state.RevLimiterActive and input.IgnitionOn then
             statusLabel.Text = "REV LIMITER"
             statusLabel.TextColor3 = COLORS.Off
         elseif state.IsRunning then
@@ -854,7 +815,13 @@ local function UpdateReadouts()
     readouts.ManifoldPressure.Text = string.format("%.1f kPa", state.ManifoldPressure / 1000)
     readouts.AirFlow.Text = string.format("%.1f g/s", Units.KilogramsPerSecondToGramsPerSecond(state.AirMassFlow))
     readouts.FuelFlow.Text = string.format("%.2f g/s", Units.KilogramsPerSecondToGramsPerSecond(state.FuelMassFlow))
-    readouts.FuelUsed.Text = string.format("%.1f g", state.FuelUsed * 1000)
+    local fuelDensity = config.Fuel.Density
+    local fuelVolume = state.FuelUsed / fuelDensity
+    readouts.FuelUsed.Text = if SPEED_UNITS[speedUnitIndex].Name == "mph"
+        then string.format("%.4f gal (%.1f g)", Units.CubicMetersToUsGallons(fuelVolume), state.FuelUsed * 1000)
+        else string.format("%.3f L (%.1f g)", Units.CubicMetersToLiters(fuelVolume), state.FuelUsed * 1000)
+    readouts.EconomyNow.Text = FormatEconomy(vehicleState.Speed, state.FuelMassFlow / fuelDensity)
+    readouts.EconomyTrip.Text = FormatEconomy(vehicleState.Distance, state.FuelUsed / fuelDensity)
     readouts.IdleValve.Text = string.format("%d%%", state.IdleBypassFraction * 100)
     readouts.PistonSpeed.Text = string.format("%.1f m/s", EngineGeometry.GetMeanPistonSpeed(config.Stroke, rpm))
     readouts.Limiter.Text = if state.RevLimiterActive then "CUT" else "-"
@@ -869,12 +836,14 @@ local function UpdateReadouts()
     end
     if driveInfoLabel then
         local clutchText
-        if vehicleState.Gear == 0 or vehicleState.ShiftTimer > 0 then
+        if vehicleState.RevMatching then
+            clutchText = "Rev-matching (blip)"
+        elseif vehicleState.Gear == 0 or vehicleState.ShiftTimer > 0 then
             clutchText = "Neutral"
         elseif vehicleState.ClutchLocked then
             clutchText = "Clutch locked"
         elseif vehicleState.DriveLimit == "Traction" then
-            clutchText = "Wheelspin"
+            clutchText = if vehicleState.ClutchTorque < 0 then "Wheel skid (engine braking)" else "Wheelspin"
         elseif vehicleState.DriveLimit == "Wheelie" then
             clutchText = "Wheelie limit"
         elseif vehicleState.ClutchEngagement > 0 then
@@ -896,6 +865,7 @@ local function OnHeartbeat(frameTime: number)
     VehicleSimulator.Advance(vehicle, config, vehicleState, input, frameTime)
     UpdateLaunchTimer()
     UpdateReadouts()
+    if tachometer then Tachometer.Update(tachometer, state.Rpm, frameTime) end
 
     if engineVoice then
         EngineAudio.Update(engineVoice, {

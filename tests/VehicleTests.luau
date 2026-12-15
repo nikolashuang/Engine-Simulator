@@ -219,6 +219,59 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(Drive(1 / 60), Drive(1 / 30))
     end)
 
+    test.Case("money shift: a downshift at speed drives the engine past the rev limiter", function()
+        local state, input = Rolling(car, stockEngine, 3, 6500)
+        state.ClutchHeld = true
+        ExpectTrue(VehicleSimulator.Shift(car, state, -1))
+        local peakRpm = 0
+        for _ = 1, math.floor(1.5 / DT) do
+            VehicleSimulator.Step(car, stockEngine, state, input, DT)
+            peakRpm = math.max(peakRpm, state.Engine.Rpm)
+        end
+        local matchedRpm = Units.RadiansPerSecondToRpm(state.Speed / car.WheelRadius * VehicleSimulator.GetOverallRatio(car, 2))
+        ExpectTrue(peakRpm > stockEngine.Limits.RevLimitRpm + 1000, `peak {peakRpm}`)
+        ExpectTrue(state.ClutchLocked)
+        ExpectNear(state.Engine.Rpm, matchedRpm, 1)
+    end)
+
+    test.Case("rev-matched downshift: the blip brings the engine to gear speed and the clutch locks at once", function()
+        for _, case in { { car, stockEngine, 5, 3400 }, { bike, bikeEngine, 6, 5800 } } do
+            local vehicle, engine = case[1] :: VehicleTypes.VehicleConfiguration, case[2] :: EngineTypes.EngineConfiguration
+            local state, input = Rolling(vehicle, engine, case[3] :: number, case[4] :: number)
+            state.Engine.IsRunning = true
+            state.ClutchHeld = true
+            ExpectTrue(VehicleSimulator.Shift(vehicle, state, -1))
+            local blipped = false
+            local lockedAfter: number? = nil
+            local elapsed = 0
+            while elapsed < 1 do
+                VehicleSimulator.Step(vehicle, engine, state, input, DT)
+                elapsed += DT
+                blipped = blipped or state.RevMatching
+                if not lockedAfter and state.ShiftTimer == 0 and state.ClutchLocked then lockedAfter = elapsed end
+            end
+            ExpectTrue(blipped, vehicle.Name)
+            ExpectTrue(lockedAfter ~= nil and lockedAfter < vehicle.Drivetrain.ShiftTime + 0.1, `{vehicle.Name} locked after {lockedAfter}`)
+        end
+    end)
+
+    test.Case("without rev-matching the downshift is not blipped", function()
+        local manual = table.clone(car)
+        manual.Drivetrain = table.clone(car.Drivetrain)
+        manual.Drivetrain.RevMatchDownshifts = false
+        local state, input = Rolling(manual, stockEngine, 5, 3400)
+        state.Engine.IsRunning = true
+        state.ClutchHeld = true
+        VehicleSimulator.Shift(manual, state, -1)
+        local blipped = false
+        for _ = 1, math.floor(0.3 / DT) do
+            VehicleSimulator.Step(manual, stockEngine, state, input, DT)
+            blipped = blipped or state.RevMatching
+        end
+        ExpectTrue(not blipped)
+        ExpectTrue(state.Engine.Rpm < 3400)
+    end)
+
     test.Case("invalid time steps are rejected", function()
         local state, input = Rolling(car, stockEngine, 2, 3000)
         ExpectError(function()

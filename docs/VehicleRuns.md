@@ -10,3 +10,16 @@ Flat road, 25 °C, no wind. Launch from idle in 1st with full throttle; the auto
 | Track 2.0 | Test hatchback | 7.95 s | 8.35 s | 16.27 s | 145 km/h (90 mph) | 218 km/h (136 mph) | 5 |
 | Stroker 2.2 | Test hatchback | 7.67 s | 8.07 s | 16.12 s | 145 km/h (90 mph) | 220 km/h (137 mph) | 5 |
 | Supersport 600 | Test supersport bike | 4.00 s | 4.16 s | 11.97 s | 200 km/h (124 mph) | 254 km/h (158 mph) | 5 |
+
+## Cruise fuel economy
+
+Steady speed in top gear on a flat road, held by a PI throttle in this script; measured over 30 s after 20 s to settle. The fuel mixture is fixed at lambda 0.88 everywhere until the Phase 5 ECU (real engines cruise near lambda 1.0 and would use roughly 12% less), and there is no overrun fuel cut, so coasting and idling burn fuel the real engine would not.
+
+| Engine | Vehicle | Speed | Engine speed | L/100 km | mpg (US) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Stock | Hatchback | 80 km/h (50 mph) | 2049 rpm | 5.7 | 41.5 |
+| Stock | Hatchback | 100 km/h (62 mph) | 2561 rpm | 6.9 | 34.2 |
+| Stock | Hatchback | 120 km/h (75 mph) | 3073 rpm | 8.4 | 28.1 |
+| Bike | Supersport | 80 km/h (50 mph) | 4223 rpm | 2.5 | 94.6 |
+| Bike | Supersport | 100 km/h (62 mph) | 5279 rpm | 3.0 | 77.5 |
+| Bike | Supersport | 120 km/h (75 mph) | 6335 rpm | 3.7 | 63.6 |
