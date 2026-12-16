@@ -17,11 +17,13 @@
     - Car: "Inline 4 Exhaust Note (3)" by Excluzoo (123973192632019), a recorded inline-4 exhaust
       with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
     - Motorcycle (600 inline-4): "zx6r sound idle" by hopeicanredem11 (94272339716686)
-    - LiterInline4: "s1000rr idle" + high "s1000rr rev" by Scy_Logic (129062055878520,
-      82915762361351), matched to Nikolas's S1000RR reference
-    - LiterCrossplane4: "Yamaha R1 Idle" by cuteboyesan (114930818804675), mid "R1 Rev" by
-      cuteboyesan (117474155086057), high "2008 YZF R1 rev limiter" by BRUH250TH
-      (96438826696669, the held revs before the limiter)
+    - LiterInline4: idle (132709436658705) and high revs (133860851625019) from Nikolas's own
+      inline-4 recordings, mid "s1000rr idle" by Scy_Logic (129062055878520). Earlier high
+      "s1000rr rev" by Scy_Logic (82915762361351) still loads if wanted
+    - LiterCrossplane4: idle (96327732050942) and high revs (122677327441944) from Nikolas's
+      own R1 recordings, mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
+      Idle" by cuteboyesan (114930818804675) and high "2008 YZF R1 rev limiter" by BRUH250TH
+      (96438826696669) still load if wanted
     - LiterV4: "Aprilia RSV4 SC Project GP 22 exhaust Idle" by ProGamersCh (134859099108795)
     - Single: "Single Cylinder Gasoline Engine Loop" by TerenceReltp (9887163390)
     - Twin: "V-Twin Engine" by Ticaillouxdu84 (134450001994587)
@@ -212,46 +214,63 @@ EngineSoundConfig.Motorcycle = Profile({
 
 EngineSoundConfig.LiterInline4 = Profile({
     Starter = EngineSoundConfig.Effects.MotorcycleStarter,
-    Asset = "rbxassetid://129062055878520",
-    RecordedRpm = 4500, -- (calibration) tone 69 Hz
-    Volume = 0.17, -- RMS 0.30
+    Asset = "rbxassetid://132709436658705", -- Nikolas's own inline-4 idle recording, from 2.5 s on
+    RecordedRpm = 1200, -- Recorded at idle, so it plays at its own pitch at idle
+    MaxPlaybackSpeed = 2.5, -- Fades out under the mid layer before it sounds sped up
+    Volume = 0.47, -- RMS 0.18; idle output about 0.19, like the other bikes
     IdleVolumeFraction = 0.6,
     HighGainDb = -3,
-    LoopEnd = 4.9, -- Clip is 5.03 s
+    LoopStart = 0.5, -- Steady 66-71 Hz throughout
+    LoopEnd = 10.1, -- Clip is 10.2 s
+    Crossfade = 0.3,
+    Mid = UpperLayer({
+        Asset = "rbxassetid://129062055878520", -- "s1000rr idle", the old low layer
+        RecordedRpm = 4500, -- Tone 69 Hz
+        Volume = 0.17, -- RMS 0.30
+        LoopEnd = 4.9, -- Clip is 5.03 s
+    }),
+    MidBlendStart = 0.1,
+    MidBlendEnd = 0.22,
+    HighBlendStart = 0.45,
+    HighBlendEnd = 0.7,
     High = UpperLayer({
-        Asset = "rbxassetid://82915762361351",
-        RecordedRpm = 13750, -- Tone 211 Hz; 211 / 69 x 4500, so both loops agree on pitch
-        Volume = 0.12, -- RMS 0.42
-        LoopEnd = 4.0, -- Clip is 4.14 s
+        Asset = "rbxassetid://133860851625019", -- Nikolas's own inline-4 rev recording, 13-16.2 s
+        RecordedRpm = 13800, -- Held revs; plays at its own pitch at the limiter
+        Volume = 0.5, -- RMS 0.14
+        LoopStart = 0.9, -- Exactly one of the recording's 1 s rev cycles (116 to 123 Hz),
+        LoopEnd = 1.9, -- so the loop repeats the way the engine did, with no extra hiccup
+        Crossfade = 0.1,
     }),
 })
 
 EngineSoundConfig.LiterCrossplane4 = Profile({
     Starter = EngineSoundConfig.Effects.MotorcycleStarter,
-    Asset = "rbxassetid://114930818804675",
-    RecordedRpm = 4000, -- (calibration) tone 31-35 Hz, uneven like a crossplane's firing
-    Volume = 0.5, -- RMS 0.10
+    Asset = "rbxassetid://96327732050942", -- Nikolas's own R1 idle recording, from 9 s on
+    RecordedRpm = 1300, -- Recorded at idle, so it plays at its own pitch at idle
+    MaxPlaybackSpeed = 2.5, -- Fades out under the mid layer before it sounds sped up
+    Volume = 0.26, -- RMS 0.32; idle output about 0.19, like the other bikes
     IdleVolumeFraction = 0.6,
     HighGainDb = -3,
-    LoopStart = 3.6, -- Pitch settles after 3.5 s
-    LoopEnd = 6.85, -- Clip is 6.98 s
+    LoopStart = 1.0, -- Steady after 1 s
+    LoopEnd = 6.6, -- Clip is 6.7 s
     Crossfade = 0.3,
     Mid = UpperLayer({
         Asset = "rbxassetid://117474155086057",
-        RecordedRpm = 4250, -- Tone 68 Hz against the idle's 66 Hz, so the pitch carries over
+        RecordedRpm = 4250, -- Tone 68 Hz, the crank turning at about 4100 rpm
         Volume = 0.38, -- RMS 0.13
         LoopEnd = 7.5, -- Clip is 7.64 s, steady throughout
     }),
-    MidBlendStart = 0.12,
-    MidBlendEnd = 0.3,
+    MidBlendStart = 0.1,
+    MidBlendEnd = 0.22,
     HighBlendStart = 0.45,
     HighBlendEnd = 0.7,
     High = UpperLayer({
-        Asset = "rbxassetid://96438826696669",
-        RecordedRpm = 14250, -- Tone 235 Hz against the idle's 66 Hz (heard as 33 Hz, the crossplane's per-turn beat)
-        Volume = 0.08, -- RMS 0.63
-        LoopStart = 2.1, -- Revs climb until 2.0 s, then hold
-        LoopEnd = 4.4, -- Clip is 5.72 s; the limiter cuts in after 4.5 s
+        Asset = "rbxassetid://122677327441944", -- Nikolas's own R1 recording, high revs
+        RecordedRpm = 14500, -- Recorded near the limiter
+        Volume = 0.6, -- RMS 0.12
+        LoopStart = 6.35, -- One steady stretch at 117-119 Hz; earlier the revs bounce
+        LoopEnd = 7.35, -- every 1.3 s (103 to 118 Hz), which Nikolas heard as hiccups
+        Crossfade = 0.2,
     }),
 })
 

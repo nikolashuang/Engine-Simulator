@@ -29,7 +29,9 @@ local AssemblyConfig = require(Shared.Engine.AssemblyConfig)
 local VehiclePartTypes = require(Shared.Simulation.Vehicle.VehiclePartTypes)
 local VehicleAssemblyConfig = require(Shared.Vehicle.VehicleAssemblyConfig)
 local Units = require(Shared.Utilities.Units)
+local VehicleSimulator = require(Shared.Simulation.Vehicle.VehicleSimulator)
 local Widgets = require(script.Parent.Parent.UI.Widgets)
+local RaceHud = require(script.Parent.Parent.UI.RaceHud)
 local TrackPlacement = require(script.Parent.Parent.Vehicles.TrackPlacement)
 local VehicleModelBuilder = require(script.Parent.Parent.Vehicles.VehicleModelBuilder)
 
@@ -91,6 +93,7 @@ local gamepadThrottle, gamepadBrake, gamepadSteer = 0, 0, 0
 local serverLaps: { LiveSession.LapRecord } = {}
 local serverBest: number? = nil
 local resultText = ""
+local resultKind: "Good" | "Bad" | "Info" = "Info"
 local board: string? = nil
 local cameraFrame: CFrame? = nil
 local hiddenGuis: { ScreenGui } = {}
@@ -113,7 +116,6 @@ local gui: ScreenGui? = nil
 local panel: Frame? = nil
 local hud: Frame? = nil
 local optionLabels: { [string]: TextLabel } = {}
-local hudLabels: { [string]: TextLabel } = {}
 local boardLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
 local worldFolder: Folder? = nil
@@ -399,7 +401,20 @@ local function RefreshBoard()
     end)
 end
 
-local function RefreshHud()
+-- Other drivers on the same course, as a share of their lap or run
+local function OthersProgress(settings: LiveSession.LiveSettings): { number }
+    local list = {}
+    for _, other in others do
+        local track = other.Track
+        if not track or other.Roster.Mode ~= settings.Mode then continue end
+        if settings.Mode == "TimeTrial" and other.Roster.TrackId ~= settings.TrackId then continue end
+        local share = if track.Kind == "Circuit" then (other.Shown % track.Length) / track.Length else other.Shown / track.Length
+        table.insert(list, share)
+    end
+    return list
+end
+
+local function RefreshHud(dt: number)
     local current = session
     if not hud then return end
     hud.Visible = current ~= nil
@@ -407,30 +422,64 @@ local function RefreshHud()
 
     local snapshot = LiveSession.GetSnapshot(current)
     local settings = current.Settings
-    hudLabels.Speed.Text = FormatSpeed(snapshot.Speed)
-    hudLabels.Gear.Text = if snapshot.Gear == 0 then "N" else tostring(snapshot.Gear)
-    hudLabels.Rpm.Text = `{math.floor(snapshot.Rpm / 10 + 0.5) * 10} rpm`
-    if current.Phase == "Countdown" then
-        hudLabels.Big.Text = tostring(math.max(math.ceil(current.Countdown), 1))
-    elseif snapshot.Time - LiveSession.COUNTDOWN < 1 then
-        hudLabels.Big.Text = "GO"
+    local running = current.Phase ~= "Countdown"
+    local title = MODE_NAMES[settings.Mode]
+    local timeText, lines, progress
+    if settings.Mode == "TimeTrial" then
+        title ..= ` · {(TrackConfig.Tracks[settings.TrackId] :: any).Name}`
+        timeText = FormatTime(snapshot.LapTime)
+        lines = { `Lap {snapshot.Lap}/{settings.Laps}`, `Best {FormatTime(serverBest)}` }
+        local last = serverLaps[#serverLaps]
+        if last then table.insert(lines, `Last {FormatTime(last.Time)}{if last.Valid then "" else " (invalid)"}`) end
+        progress = (snapshot.Distance % current.Length) / current.Length
+    elseif settings.Mode == "Drag" then
+        timeText = FormatTime(if running then current.State.Time - current.StartTime else 0)
+        lines = { `{string.format("%.0f", snapshot.Distance)} / {string.format("%.0f", current.Length)} m` }
+        progress = snapshot.Distance / current.Length
     else
-        hudLabels.Big.Text = resultText
+        timeText = FormatSpeed(current.TopSpeed)
+        lines = { `{string.format("%.2f", snapshot.Distance / 1000)} / {string.format("%.2f", current.Length / 1000)} km` }
+        progress = snapshot.Distance / current.Length
     end
 
-    if settings.Mode == "TimeTrial" then
-        local lines = { `Lap {snapshot.Lap}/{settings.Laps}   {FormatTime(snapshot.LapTime)}` }
-        if not snapshot.LapValid then table.insert(lines, "Off track: this lap won't count") end
-        for _, lap in serverLaps do
-            table.insert(lines, `Lap {lap.Lap}  {FormatTime(lap.Time)}{if lap.Valid then "" else "  (invalid)"}`)
-        end
-        table.insert(lines, `Best  {FormatTime(serverBest)}`)
-        hudLabels.Timing.Text = table.concat(lines, "\n")
-    elseif settings.Mode == "Drag" then
-        hudLabels.Timing.Text = `{FormatTime(if current.Phase == "Countdown" then 0 else current.State.Time - current.StartTime)}\n{string.format("%.0f", snapshot.Distance)} / {string.format("%.0f", current.Length)} m`
-    else
-        hudLabels.Timing.Text = `Top speed  {FormatSpeed(current.TopSpeed)}\n{string.format("%.2f", snapshot.Distance / 1000)} / 8.00 km`
+    local banner: string? = if resultText ~= "" then resultText else nil
+    local bannerKind = resultKind
+    if running and settings.Mode == "TimeTrial" and not snapshot.LapValid then
+        banner = "Off track: this lap won't count"
+        bannerKind = "Bad"
     end
+
+    local engineState = current.State.Engine
+    local limits = current.Engine.Limits
+    RaceHud.Update({
+        Title = title,
+        Phase = current.Phase,
+        Countdown = current.Countdown,
+        SinceGreen = math.max(snapshot.Time - LiveSession.COUNTDOWN, 0),
+        TimeText = timeText,
+        Lines = lines,
+        Progress = progress,
+        Others = OthersProgress(settings),
+        Banner = banner,
+        BannerKind = bannerKind,
+        Speed = snapshot.Speed,
+        Rpm = snapshot.Rpm,
+        Gear = snapshot.Gear,
+        RevLimitRpm = limits.RevLimitRpm,
+        GaugeMaxRpm = math.ceil(limits.MechanicalMaxRpm / 1000) * 1000,
+        ShiftHint = VehicleSimulator.GetAutomaticShiftDirection(current.Vehicle, current.Engine, current.State, snapshot.Throttle),
+        ManualShifting = settings.Transmission ~= "Automatic",
+        Throttle = snapshot.Throttle,
+        Brake = snapshot.Brake,
+        Engine = {
+            CoolantTemperature = engineState.CoolantTemperature,
+            OilTemperature = engineState.OilTemperature,
+            BoostPressure = engineState.BoostPressure,
+            Lambda = engineState.Lambda,
+            KnockRetard = engineState.KnockRetard,
+            HasTurbo = current.Engine.ForcedInduction ~= nil,
+        },
+    }, dt)
 end
 
 local function OnEvent(event: any)
@@ -438,7 +487,8 @@ local function OnEvent(event: any)
     if event.Kind == "Lap" and event.Lap then
         table.insert(serverLaps, event.Lap)
         if event.Lap.Valid and (serverBest == nil or event.Lap.Time < serverBest) then serverBest = event.Lap.Time end
-        resultText = `{FormatTime(event.Lap.Time)}{if event.PersonalBest then "  PB!" else ""}`
+        resultText = `Lap {FormatTime(event.Lap.Time)}{if event.PersonalBest then "  New best!" else ""}`
+        resultKind = if event.PersonalBest then "Good" else "Info"
         if event.PersonalBest then RefreshBoard() end
     elseif event.Kind == "Finish" and event.Result then
         local result = event.Result
@@ -449,10 +499,12 @@ local function OnEvent(event: any)
         else
             resultText = `Finished. Best {FormatTime(result.BestLap)}`
         end
-        if event.PersonalBest then resultText ..= "  PB!" end
+        if event.PersonalBest then resultText ..= "  New best!" end
+        resultKind = "Good"
         RefreshBoard()
     elseif event.Kind == "Fail" then
         resultText = tostring(event.Reason or "Session ended.")
+        resultKind = "Bad"
     end
 end
 
@@ -527,6 +579,7 @@ local function Start()
     serverLaps = {}
     serverBest = nil
     resultText = ""
+    resultKind = "Info"
     controls = LiveSession.NewControls()
     sequence = 0
     lastDistance = 0
@@ -599,7 +652,7 @@ local function OnRenderStep(dt: number)
         other.Shown = shown
     end
 
-    RefreshHud()
+    RefreshHud(dt)
 end
 
 --GUI--
@@ -631,6 +684,20 @@ end
 local function Cycle(index: number, count: number, direction: number, from: number?): number
     local low = from or 1
     return (index - low + direction) % (count - low + 1) + low
+end
+
+-- Touch buttons on the HUD drive the same keys and shift counters as the keyboard
+local function OnHudInput(action: RaceHud.HudInput, down: boolean)
+    if not session then return end
+    if action == "Throttle" or action == "Brake" then
+        keys[action] = down
+    elseif action == "ShiftUp" and down then
+        controls.ShiftUps += 1
+    elseif action == "ShiftDown" and down then
+        controls.ShiftDowns += 1
+    elseif action == "Leave" and down then
+        Stop()
+    end
 end
 
 local function BuildGui(playerGui: PlayerGui)
@@ -673,22 +740,8 @@ local function BuildGui(playerGui: PlayerGui)
     overlay.Parent = screen
     hud = overlay
 
-    local function HudLabel(key: string, size: number, position: UDim2, anchor: Vector2, alignment: Enum.TextXAlignment)
-        local label = Label(overlay, "", size, COLORS.Text, Enum.Font.GothamBold)
-        label.AnchorPoint = anchor
-        label.Position = position
-        label.Size = UDim2.new(0, 520, 0, size * 4)
-        label.TextXAlignment = alignment
-        label.TextYAlignment = Enum.TextYAlignment.Top
-        label.TextStrokeTransparency = 0.4
-        hudLabels[key] = label
-    end
-    HudLabel("Speed", 30, UDim2.new(1, -30, 1, -150), Vector2.new(1, 0), Enum.TextXAlignment.Right)
-    HudLabel("Gear", 56, UDim2.new(1, -30, 1, -230), Vector2.new(1, 0), Enum.TextXAlignment.Right)
-    HudLabel("Rpm", 20, UDim2.new(1, -30, 1, -105), Vector2.new(1, 0), Enum.TextXAlignment.Right)
-    HudLabel("Timing", 20, UDim2.new(0, 30, 0, 80), Vector2.new(0, 0), Enum.TextXAlignment.Left)
-    HudLabel("Big", 48, UDim2.new(0.5, 0, 0, 90), Vector2.new(0.5, 0), Enum.TextXAlignment.Center)
-    hudLabels.Timing.Size = UDim2.new(0, 520, 0, 400)
+    RaceHud.Mount(overlay)
+    RaceHud.SetInputHandler(OnHudInput)
 
     RefreshOptions()
 end
