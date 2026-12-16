@@ -139,6 +139,7 @@ export type VehicleState = {
     ClutchLocked: boolean,
     ClutchHeld: boolean, -- Locked since pulling away; stays engaged until ClutchReleaseRpm
     ClutchLaunch: number, -- 0 to 1, how far the automatic clutch has come out while pulling away
+    RiderThrottleCut: number, -- 0 to 1, share of the throttle a motorcycle's rider/electronics take back on a wheelie or wheelspin
     DriveLimit: DriveLimit, -- What capped the drive torque this step
     DriveForce: number, -- N at the road
     ResistanceForce: number, -- N, drag + rolling + brakes

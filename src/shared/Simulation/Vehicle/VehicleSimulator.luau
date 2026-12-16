@@ -58,6 +58,9 @@ local AUTO_DOWNSHIFT_FRACTION_LIGHT = 0.22 -- x rev limit, automatic downshift w
 local AUTO_DOWNSHIFT_FRACTION_FULL = 0.5 -- x rev limit, automatic kickdown at full throttle (estimate)
 local AUTO_DOWNSHIFT_MARGIN = 0.9 -- Never downshift into a gear that would land above this share of the upshift RPM
 local AUTO_CLUTCH_GRIP_MARGIN = 0.95 -- While coming out, the automatic clutch carries at most this share of tyre grip (estimate)
+local RIDER_CUT_RATE = 8 -- 1/s, how fast a bike's rider/electronics roll the throttle back while the drive is over the limit (estimate)
+local RIDER_RECOVER_RATE = 4 -- 1/s, how fast they give it back once it is not (estimate)
+local RIDER_MAX_CUT = 0.95 -- They keep the engine firing rather than shut the throttle (estimate)
 
 local VehicleSimulator = {}
 
@@ -85,6 +88,7 @@ function VehicleSimulator.NewState(engineConfig: EngineConfiguration): VehicleSt
         ClutchLocked = false,
         ClutchHeld = false,
         ClutchLaunch = 0,
+        RiderThrottleCut = 0,
         DriveLimit = "None",
         DriveForce = 0,
         ResistanceForce = 0,
@@ -406,6 +410,8 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     local slipPower = 0
     local tyreSliding = false
     local wheelSpeed = speed
+    local gripCapped = false
+    local engineSpeedBefore = engine.AngularVelocity
 
     if ratio > 0 then
         local efficiency = drivetrain.Efficiency
@@ -445,9 +451,10 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
         local tractionForce = vehicle.TireFriction * longitudinalSurface * tyreFactor * drivenLoad
         local tractionCapacity = tractionForce * radius / (ratio * efficiency)
 
-        if not pedal and not state.ClutchHeld then
+        if not pedal and not state.ClutchHeld and tractionCapacity * AUTO_CLUTCH_GRIP_MARGIN < clutchCapacity then
             -- Feeding the clutch out, the driver does not dump the flywheel into the tyre
-            clutchCapacity = math.min(clutchCapacity, tractionCapacity * AUTO_CLUTCH_GRIP_MARGIN)
+            clutchCapacity = tractionCapacity * AUTO_CLUTCH_GRIP_MARGIN
+            gripCapped = true
         end
 
         local capacity = clutchCapacity
@@ -492,8 +499,9 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     state.ClutchTemperature = Drivetrain.StepClutchTemperature(drivetrain, state.ClutchTemperature, slipPower, dt)
 
     --ENGINE--
+    local riderThrottle = input.Throttle * (1 - state.RiderThrottleCut)
     local engineInput: EngineTypes.EngineInput = {
-        Throttle = if blipThrottle then math.max(blipThrottle, input.Throttle) else input.Throttle,
+        Throttle = if blipThrottle then math.max(blipThrottle, riderThrottle) else riderThrottle,
         IgnitionOn = input.IgnitionOn and (not shifting or downshifting),
         StarterEngaged = input.StarterEngaged,
         LoadTorque = clutchTorque + (if ratio > 0 then 0 else input.DynoLoadTorque),
@@ -515,6 +523,24 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     else
         acceleration = (driveForce - resistance) / effectiveMass
         speed = math.max(speed + acceleration * dt, 0)
+    end
+
+    -- A bike's rider (and its traction and wheelie control) rolls the throttle back while the drive is
+    -- past what the tyre or the wheelie limit can take and the engine is still revving up,
+    -- instead of letting it scream at the limiter while the clutch or tyre slips. Cars leave it to the driver.
+    if vehicle.Kind == "Motorcycle" then
+        local overLimit = limit == "Wheelie" or limit == "Traction" or (limit == "Clutch" and gripCapped)
+        if overLimit and input.Throttle > 0 then
+            -- Spinning past the tyre's peak slip, the engine still revving up against the slipping clutch,
+            -- or the clutch all the way out and still slipping: ease off so the engine comes down to the wheel
+            local spinning = tyreSliding and VehicleSimulator.GetSlipRatio(wheelSpeed, speed) > vehicle.TireSlipPeak
+            local clutchOutSlipping = gripCapped and engagement >= 1
+            if spinning or clutchOutSlipping or engine.AngularVelocity > engineSpeedBefore then
+                state.RiderThrottleCut = math.min(state.RiderThrottleCut + RIDER_CUT_RATE * dt, RIDER_MAX_CUT)
+            end
+        else
+            state.RiderThrottleCut = math.max(state.RiderThrottleCut - RIDER_RECOVER_RATE * dt, 0)
+        end
     end
 
     state.Speed = speed

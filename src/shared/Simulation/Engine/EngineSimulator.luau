@@ -49,6 +49,7 @@ local MIN_BOOST_FRACTION = 0.5 -- Boost pressure floor as a share of ambient (in
 
 EngineSimulator.OVERRUN_CUT_HYSTERESIS_RPM = 300 -- Fuel returns this far below the overrun cut rpm
 EngineSimulator.CLOSED_THROTTLE = 0.01 -- Pedal at or below this counts as closed for overrun cut
+local IDLE_INTEGRATION_BAND_RPM = 400 -- Idle control learns only within this far of the idle target (estimate)
 
 -- Total inertia at the crank: rotating parts + reciprocating parts averaged over a revolution.
 -- Reciprocating equivalent ~ n * m * r^2 / 2 (piston speed varies, so it is a cycle average).
@@ -135,20 +136,26 @@ local function UpdateIdleControl(config: EngineConfiguration, state: EngineState
     local control = config.Control
     local rpmError = config.Limits.IdleRpm - state.Rpm
 
-    -- Integrate only while running so cranking does not wind the integrator up
-    if state.IsRunning then
+    -- Integrate only while running near idle. Cranking would wind the integrator up, and far above idle
+    -- the error says nothing about idle air: the ECU keeps the opening it learned at idle and comes back
+    -- to it, instead of storing opening on the way up that bounced the revs off the overrun cut coming down.
+    if state.IsRunning and math.abs(rpmError) <= IDLE_INTEGRATION_BAND_RPM then
         state.IdleIntegral += rpmError * dt
     end
 
-    local unclamped = control.IdleBaseBypass + control.IdleProportionalGain * rpmError + control.IdleIntegralGain * state.IdleIntegral
-    local bypass = math.clamp(unclamped, 0, 1)
-
-    -- Anti-windup: back the integral out so it never pushes past the valve limits
-    if unclamped ~= bypass and control.IdleIntegralGain > 0 then
-        state.IdleIntegral = (bypass - control.IdleBaseBypass - control.IdleProportionalGain * rpmError) / control.IdleIntegralGain
+    -- Anti-windup: the integral term alone never pushes past the valve limits
+    if control.IdleIntegralGain > 0 then
+        local low = -control.IdleBaseBypass / control.IdleIntegralGain
+        local high = (1 - control.IdleBaseBypass) / control.IdleIntegralGain
+        state.IdleIntegral = math.clamp(state.IdleIntegral, low, high)
     end
 
-    state.IdleBypassFraction = bypass
+    -- Dashpot: coming down onto idle the valve keeps more of its learned opening the closer the revs
+    -- are, so they land on idle instead of dropping through it
+    local learned = math.clamp(control.IdleBaseBypass + control.IdleIntegralGain * state.IdleIntegral, 0, 1)
+    local dashpot = learned * math.clamp(1 + rpmError / IDLE_INTEGRATION_BAND_RPM, 0, 1)
+    local unclamped = learned + control.IdleProportionalGain * rpmError
+    state.IdleBypassFraction = math.clamp(unclamped, if rpmError < 0 then dashpot else 0, 1)
 end
 
 local function UpdateRevLimiter(config: EngineConfiguration, state: EngineState)

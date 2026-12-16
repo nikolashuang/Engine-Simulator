@@ -5,15 +5,15 @@ Flat road, 25 °C, no wind. Launch from idle in 1st with full throttle; the auto
 
 | Engine | Vehicle | 0-60 mph | 0-100 km/h | Quarter mile | Trap speed | Top speed | Top speed gear |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stock 2.0 | Test hatchback | 8.65 s | 9.45 s | 16.90 s | 137 km/h (85 mph) | 206 km/h (128 mph) | 5 |
+| Stock 2.0 | Test hatchback | 8.66 s | 9.45 s | 16.90 s | 137 km/h (85 mph) | 206 km/h (128 mph) | 5 |
 | Street 2.0 | Test hatchback | 8.55 s | 9.32 s | 16.85 s | 139 km/h (86 mph) | 211 km/h (131 mph) | 5 |
 | Track 2.0 | Test hatchback | 8.22 s | 8.63 s | 16.49 s | 144 km/h (89 mph) | 216 km/h (134 mph) | 5 |
 | Stroker 2.2 | Test hatchback | 7.92 s | 8.34 s | 16.34 s | 144 km/h (89 mph) | 217 km/h (135 mph) | 5 |
 | Turbo 2.0 | Test hatchback | 7.40 s | 7.76 s | 15.73 s | 154 km/h (96 mph) | 235 km/h (146 mph) | 6 |
-| Supersport 600 | Test supersport bike | 4.22 s | 4.38 s | 12.17 s | 198 km/h (123 mph) | 251 km/h (156 mph) | 5 |
-| Hyper Sport I4 1000 | Hyper Sport | 3.23 s | 3.35 s | 10.40 s | 246 km/h (153 mph) | 292 km/h (182 mph) | 6 |
-| Hyper Sport CP4 1000 | Hyper Sport | 3.25 s | 3.37 s | 10.44 s | 245 km/h (152 mph) | 289 km/h (179 mph) | 6 |
-| Hyper Sport V4 1000 | Hyper Sport | 3.22 s | 3.35 s | 10.36 s | 248 km/h (154 mph) | 302 km/h (188 mph) | 6 |
+| Supersport 600 | Test supersport bike | 4.33 s | 4.49 s | 12.30 s | 197 km/h (123 mph) | 251 km/h (156 mph) | 5 |
+| Hyper Sport I4 1000 | Hyper Sport | 3.09 s | 3.20 s | 10.20 s | 247 km/h (153 mph) | 289 km/h (180 mph) | 6 |
+| Hyper Sport CP4 1000 | Hyper Sport | 3.12 s | 3.22 s | 10.23 s | 246 km/h (153 mph) | 285 km/h (177 mph) | 6 |
+| Hyper Sport V4 1000 | Hyper Sport | 3.07 s | 3.18 s | 10.16 s | 249 km/h (154 mph) | 303 km/h (188 mph) | 6 |
 
 ## Cruise fuel economy
 

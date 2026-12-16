@@ -14,6 +14,7 @@ local ReferenceEngineConfig = require("../src/shared/Engine/ReferenceEngineConfi
 local VehicleBuild = require("../src/shared/Simulation/Vehicle/VehicleBuild")
 local VehicleAssemblyConfig = require("../src/shared/Vehicle/VehicleAssemblyConfig")
 local DragRace = require("../src/shared/Simulation/Race/DragRace")
+local VehicleSimulator = require("../src/shared/Simulation/Vehicle/VehicleSimulator")
 
 local ExpectNear = TestRunner.ExpectNear
 local ExpectTrue = TestRunner.ExpectTrue
@@ -307,5 +308,71 @@ return function(test: TestRunner.TestContext)
         local liter = DragRace.RunLane(DragRace.NewEntrant("1000", Presets.LiterI4, superbike))
         ExpectTrue(liter.Finished and six.Finished)
         ExpectTrue((liter.Slip.QuarterMile :: number) < (six.Slip.QuarterMile :: number), "liter bike should be quicker")
+    end)
+    test.Case("pulling away at full throttle, a 200 hp bike's revs come down to the wheel within a second", function()
+        -- Regression: the clutch slipped at the grip limit with nothing taking the throttle back, so the
+        -- engine sat near 10,000 RPM while the bike crawled up to 65 km/h in 1st
+        for _, key in { "LiterI4", "LiterCP4", "LiterV4", "Bike" } do
+            local frame = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
+            local vehicle = VehicleBuild.Build(frame, (Presets :: any)[key]).Vehicle :: any
+            local config = EngineAssembly.Build((Presets :: any)[key]).Config :: any
+            local state = VehicleSimulator.NewState(config)
+            local input = VehicleSimulator.NewInput()
+            EngineSimulator.SetRunning(config, state.Engine, config.Limits.IdleRpm)
+            input.IgnitionOn = true
+            VehicleSimulator.Shift(vehicle, state, 1)
+            VehicleSimulator.Advance(vehicle, config, state, input, 0.5)
+            input.Throttle = 1
+
+            local peakRpm, lockTime = 0, nil :: number?
+            for step = 1, math.floor(2 / DT) do
+                VehicleSimulator.Step(vehicle, config, state, input, DT)
+                peakRpm = math.max(peakRpm, state.Engine.Rpm)
+                if not lockTime and state.ClutchHeld then
+                    lockTime = step * DT
+                end
+            end
+            ExpectTrue(lockTime ~= nil and (lockTime :: number) <= 1.0, `{key}: clutch took {lockTime or "over 2"} s to hook up`)
+            ExpectTrue(peakRpm < 9000, `{key}: revs flared to {math.floor(peakRpm)} pulling away`)
+            ExpectTrue(state.Engine.IsRunning, `{key}: bogged`)
+            local roadRpm = state.Speed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, 1) * 60 / (2 * math.pi)
+            ExpectNear(state.Engine.Rpm, roadRpm, roadRpm * 0.15, `{key}: revs should follow road speed`)
+        end
+    end)
+
+    test.Case("closing the throttle from high revs settles to idle without bouncing off the fuel cut", function()
+        -- Regression: the idle valve stored opening while the engine was far above idle, so each time the
+        -- fuel came back the revs jumped and the overrun cut struck again (a hiccup before idling)
+        for _, case in { { "LiterI4", true }, { "LiterCP4", true }, { "LiterV4", true }, { "Bike", true }, { "Stock", false }, { "Turbo", false } } do
+            local key, isBike = case[1] :: string, case[2] :: boolean
+            local config = EngineAssembly.Build((Presets :: any)[key]).Config :: any
+            local state = EngineSimulator.NewState(config)
+            EngineSimulator.SetRunning(config, state, config.Limits.IdleRpm)
+            local input: any = { Throttle = 0, IgnitionOn = true, StarterEngaged = false, LoadTorque = 0 }
+            for _ = 1, math.floor(3 / DT) do -- Idle first so the valve has learned its opening
+                EngineSimulator.Step(config, state, input, DT)
+            end
+            input.Throttle = 1
+            for _ = 1, math.floor(0.6 / DT) do
+                EngineSimulator.Step(config, state, input, DT)
+            end
+            input.Throttle = 0
+            local cuts, wasCut, lowest, rebound = 0, false, math.huge, 0
+            for _ = 1, math.floor(6 / DT) do
+                EngineSimulator.Step(config, state, input, DT)
+                if state.OverrunCutActive and not wasCut then
+                    cuts += 1
+                end
+                wasCut = state.OverrunCutActive
+                lowest = math.min(lowest, state.Rpm)
+                rebound = math.max(rebound, state.Rpm - lowest)
+            end
+            ExpectEqual(cuts, 1, `{key}: overrun cut struck {cuts} times`)
+            ExpectTrue(state.IsRunning and lowest > config.Limits.IdleRpm * 0.6, `{key}: dipped to {math.floor(lowest)} RPM`)
+            if isBike then
+                ExpectTrue(rebound < 200, `{key}: revs bounced {math.floor(rebound)} RPM on the way down`)
+                ExpectNear(state.Rpm, config.Limits.IdleRpm, 30, `{key}: should settle at idle`)
+            end
+        end
     end)
 end
