@@ -7,11 +7,10 @@
     The fader is the master gain (OUTPUT_GAIN): players cap at Volume 3, so loudness beyond
     that comes from here.
 
-    Up to three layers: the profile's own loop (low, recorded near idle), an optional Mid loop
-    and an optional High loop. Neighbouring layers crossfade with equal power as rpm rises
-    through MidBlendStart..MidBlendEnd and HighBlendStart..HighBlendEnd (fractions of the rev
-    limit), so each part of the rev range plays a recording made there instead of an idle
-    sped up.
+    Up to four layers: the profile's own loop (low, recorded near idle) and optional Mid, High
+    and Top loops. Each crossfades in with equal power as rpm rises through its BlendStart..
+    BlendEnd (fractions of the rev limit), so each part of the rev range plays a recording made
+    there instead of an idle sped up.
 
     Pitch follows RPM. Loudness follows load (manifold pressure, i.e. how much charge each
     cylinder burns) and RPM. With the throttle shut the treble is cut, so engine braking and the limiter's fuel cut
@@ -21,7 +20,8 @@
     players take turns over the profile's LoopStart..LoopEnd. Before the active one reaches
     LoopEnd the other starts at LoopStart and they crossfade with equal power over Crossfade
     seconds of clip time. If the recording's own pitch drifts, PitchCurve corrects each
-    player's speed so both sound at the simulated rpm.
+    player's speed so both sound at the simulated rpm. A Seamless layer's file already loops
+    end to start (cut and flattened offline), so one player loops it natively.
 
     Effects are optional inputs: a caller that leaves StarterEngaged, Throttle and
     TurboSpeedFraction out hears the engine loop alone.
@@ -64,6 +64,7 @@ export type Voice = {
     Low: LoopState,
     Mid: LoopState,
     High: LoopState,
+    Top: LoopState,
     Level: number, -- Smoothed loudness before the crossfade gains
     Equalizer: AudioEqualizer,
     Profile: SoundProfile?,
@@ -146,6 +147,7 @@ function EngineAudio.New(parent: Instance): Voice
         Low = NewLoop("Loop"),
         Mid = NewLoop("Mid"),
         High = NewLoop("High"),
+        Top = NewLoop("Top"),
         Level = 0,
         Equalizer = equalizer,
         Profile = nil,
@@ -173,14 +175,18 @@ local function StopAll(voice: Voice)
     StopLoop(voice.Low)
     StopLoop(voice.Mid)
     StopLoop(voice.High)
+    StopLoop(voice.Top)
     voice.Level = 0
 end
 
 local function SetLayer(loop: LoopState, layer: LoopLayer?)
     loop.Layer = layer
     if not layer then return end
+    local seamless = layer.Seamless == true
     for _, player in loop.Players do
         player.Asset = layer.Asset
+        player.Looping = seamless
+        player.LoopRegion = if seamless then NumberRange.new(layer.LoopStart, layer.LoopEnd) else NumberRange.new(0, 0)
     end
 end
 
@@ -192,6 +198,7 @@ function EngineAudio.SetProfile(voice: Voice, profile: SoundProfile)
     SetLayer(voice.Low, profile)
     SetLayer(voice.Mid, profile.Mid)
     SetLayer(voice.High, profile.High)
+    SetLayer(voice.Top, profile.Top)
 
     local starter = profile.Starter or EngineSoundConfig.Effects.Starter
     if voice.Starter.Asset ~= starter.Asset then
@@ -273,6 +280,7 @@ local function UpdateLoop(loop: LoopState, layer: LoopLayer): (number, number)
         active:Play()
         return 1, 0
     end
+    if layer.Seamless then return 1, 0 end
 
     local fadeStart = layer.LoopEnd - layer.Crossfade
     local position = active.TimePosition
@@ -350,23 +358,22 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
 
     -- Each layer's share of the sound as rpm rises; equal power keeps the loudness steady
     local fraction = sound.Rpm / sound.MaxRpm
-    local function Blend(start: number, finish: number): number
-        return math.clamp((fraction - start) / math.max(finish - start, 0.01), 0, 1)
+    local gains = { 1, 0, 0, 0 } -- Low, Mid, High, Top
+    local function HandOver(index: number, start: number, finish: number)
+        local share = math.clamp((fraction - start) / math.max(finish - start, 0.01), 0, 1)
+        local keep = math.cos(share * math.pi / 2)
+        for other = 1, index - 1 do
+            gains[other] *= keep
+        end
+        gains[index] = math.sin(share * math.pi / 2)
     end
-    local lowGain, midGain, highGain = 1, 0, 0
-    if profile.Mid then
-        local toMid = Blend(profile.MidBlendStart or 0.15, profile.MidBlendEnd or 0.35)
-        lowGain, midGain = math.cos(toMid * math.pi / 2), math.sin(toMid * math.pi / 2)
-    end
-    if profile.High then
-        local toHigh = Blend(profile.HighBlendStart or 0.35, profile.HighBlendEnd or 0.65)
-        local keep, give = math.cos(toHigh * math.pi / 2), math.sin(toHigh * math.pi / 2)
-        if profile.Mid then midGain *= keep else lowGain *= keep end
-        highGain = give
-    end
-    DriveLoop(voice.Low, sound.Rpm, voice.Level * lowGain)
-    DriveLoop(voice.Mid, sound.Rpm, voice.Level * midGain)
-    DriveLoop(voice.High, sound.Rpm, voice.Level * highGain)
+    if profile.Mid then HandOver(2, profile.MidBlendStart or 0.15, profile.MidBlendEnd or 0.35) end
+    if profile.High then HandOver(3, profile.HighBlendStart or 0.35, profile.HighBlendEnd or 0.65) end
+    if profile.Top then HandOver(4, profile.TopBlendStart or 0.65, profile.TopBlendEnd or 0.85) end
+    DriveLoop(voice.Low, sound.Rpm, voice.Level * gains[1])
+    DriveLoop(voice.Mid, sound.Rpm, voice.Level * gains[2])
+    DriveLoop(voice.High, sound.Rpm, voice.Level * gains[3])
+    DriveLoop(voice.Top, sound.Rpm, voice.Level * gains[4])
 end
 
 function EngineAudio.Destroy(voice: Voice)

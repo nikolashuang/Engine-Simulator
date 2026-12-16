@@ -17,8 +17,8 @@
     - Car: "Inline 4 Exhaust Note (3)" by Excluzoo (123973192632019), a recorded inline-4 exhaust
       with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
     - Motorcycle (600 inline-4): "zx6r sound idle" by hopeicanredem11 (94272339716686)
-    - LiterInline4: idle (132709436658705), mid (124758962546441) and high revs (133860851625019)
-      all from Nikolas's own inline-4 recordings. Earlier "s1000rr idle" and "s1000rr rev" by
+    - LiterInline4: idle (132709436658705) plus low/mid/top pieces of one rev sweep
+      (137556159329894, 111077355576470, 74097046640739), all Nikolas's own inline-4 recordings. Earlier "s1000rr idle" and "s1000rr rev" by
       Scy_Logic (129062055878520, 82915762361351) still load if wanted
     - LiterCrossplane4: idle (96327732050942) and high revs (122677327441944) from Nikolas's
       own R1 recordings, mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
@@ -80,6 +80,7 @@ export type LoopLayer = {
     LoopEnd: number, -- s of clip time where the loop region ends
     Crossfade: number, -- s of clip time the two players overlap at the seam
     PitchCurve: Interpolation.Curve?,
+    Seamless: boolean?, -- File loops cleanly from LoopEnd back to LoopStart; played with native looping
 }
 
 export type SoundProfile = {
@@ -102,7 +103,11 @@ export type SoundProfile = {
     High: LoopLayer?, -- Loop recorded at high rpm, blended in as the engine revs
     HighBlendStart: number?, -- Fraction of the rev limit where High starts to come in (default 0.35)
     HighBlendEnd: number?, -- ...and where it has fully taken over (default 0.65)
+    Top: LoopLayer?, -- Loop recorded near the top of the rev range, above High
+    TopBlendStart: number?, -- Fraction of the rev limit where Top starts to come in (default 0.65)
+    TopBlendEnd: number?, -- ...and where it has fully taken over (default 0.85)
     PitchCurve: Interpolation.Curve?, -- Pitch of the recording vs clip time (X s, Y relative to RecordedRpm); flattened on playback
+    Seamless: boolean?, -- File loops cleanly from LoopEnd back to LoopStart; played with native looping
 }
 
 export type EffectSound = {
@@ -223,26 +228,39 @@ EngineSoundConfig.LiterInline4 = Profile({
     LoopStart = 0.5, -- Steady 66-71 Hz throughout
     LoopEnd = 10.1, -- Clip is 10.2 s
     Crossfade = 0.3,
+    -- Mid, High and Top are cut from one bottom-to-top rev in Nikolas's rev recording. Each
+    -- piece was flattened to one pitch and cut to whole firing cycles offline, so it loops
+    -- seamlessly at a steady note instead of jumping back down at the seam.
     Mid = UpperLayer({
-        Asset = "rbxassetid://124758962546441", -- Nikolas's own inline-4 rev recording, 6-8.05 s
-        RecordedRpm = 5000, -- The lighter part-throttle hold; plays at its own pitch mid-range
-        Volume = 0.45, -- RMS 0.11
-        LoopStart = 0.98, -- One 1 s rev cycle (114 to 123 Hz), like the high layer
-        LoopEnd = 1.98,
-        Crossfade = 0.1,
+        Asset = "rbxassetid://137556159329894", -- Rev recording 0.10-0.45 s, 84-131 Hz
+        RecordedRpm = 3300, -- Flattened to 110 Hz
+        Volume = 0.2, -- RMS 0.33
+        LoopStart = 0,
+        LoopEnd = 0.2896,
+        Seamless = true,
     }),
-    MidBlendStart = 0.1,
-    MidBlendEnd = 0.22,
-    HighBlendStart = 0.45,
-    HighBlendEnd = 0.7,
+    MidBlendStart = 0.13,
+    MidBlendEnd = 0.23,
     High = UpperLayer({
-        Asset = "rbxassetid://133860851625019", -- Nikolas's own inline-4 rev recording, 13-16.2 s
-        RecordedRpm = 13800, -- Held revs; plays at its own pitch at the limiter
-        Volume = 0.5, -- RMS 0.14
-        LoopStart = 0.9, -- Exactly one of the recording's 1 s rev cycles (116 to 123 Hz),
-        LoopEnd = 1.9, -- so the loop repeats the way the engine did, with no extra hiccup
-        Crossfade = 0.1,
+        Asset = "rbxassetid://111077355576470", -- Rev recording 8.75-9.15 s, 197-272 Hz
+        RecordedRpm = 6900, -- Flattened to 233 Hz
+        Volume = 0.25, -- RMS 0.27
+        LoopStart = 0,
+        LoopEnd = 0.3736,
+        Seamless = true,
     }),
+    HighBlendStart = 0.3,
+    HighBlendEnd = 0.47,
+    Top = UpperLayer({
+        Asset = "rbxassetid://74097046640739", -- Rev recording 9.25-9.60 s, 298-383 Hz
+        RecordedRpm = 9800, -- Flattened to 331 Hz
+        Volume = 0.27, -- RMS 0.26
+        LoopStart = 0,
+        LoopEnd = 0.3324,
+        Seamless = true,
+    }),
+    TopBlendStart = 0.55,
+    TopBlendEnd = 0.7,
 })
 
 EngineSoundConfig.LiterCrossplane4 = Profile({
