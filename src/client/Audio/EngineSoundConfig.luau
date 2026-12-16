@@ -17,9 +17,9 @@
     - Car: "Inline 4 Exhaust Note (3)" by Excluzoo (123973192632019), a recorded inline-4 exhaust
       with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
     - Motorcycle (600 inline-4): "zx6r sound idle" by hopeicanredem11 (94272339716686)
-    - LiterInline4: idle (132709436658705) and high revs (133860851625019) from Nikolas's own
-      inline-4 recordings, mid "s1000rr idle" by Scy_Logic (129062055878520). Earlier high
-      "s1000rr rev" by Scy_Logic (82915762361351) still loads if wanted
+    - LiterInline4: idle (132709436658705), mid (124758962546441) and high revs (133860851625019)
+      all from Nikolas's own inline-4 recordings. Earlier "s1000rr idle" and "s1000rr rev" by
+      Scy_Logic (129062055878520, 82915762361351) still load if wanted
     - LiterCrossplane4: idle (96327732050942) and high revs (122677327441944) from Nikolas's
       own R1 recordings, mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
       Idle" by cuteboyesan (114930818804675) and high "2008 YZF R1 rev limiter" by BRUH250TH
@@ -224,10 +224,12 @@ EngineSoundConfig.LiterInline4 = Profile({
     LoopEnd = 10.1, -- Clip is 10.2 s
     Crossfade = 0.3,
     Mid = UpperLayer({
-        Asset = "rbxassetid://129062055878520", -- "s1000rr idle", the old low layer
-        RecordedRpm = 4500, -- Tone 69 Hz
-        Volume = 0.17, -- RMS 0.30
-        LoopEnd = 4.9, -- Clip is 5.03 s
+        Asset = "rbxassetid://124758962546441", -- Nikolas's own inline-4 rev recording, 6-8.05 s
+        RecordedRpm = 5000, -- The lighter part-throttle hold; plays at its own pitch mid-range
+        Volume = 0.45, -- RMS 0.11
+        LoopStart = 0.98, -- One 1 s rev cycle (114 to 123 Hz), like the high layer
+        LoopEnd = 1.98,
+        Crossfade = 0.1,
     }),
     MidBlendStart = 0.1,
     MidBlendEnd = 0.22,
