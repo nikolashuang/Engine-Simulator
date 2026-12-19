@@ -23,21 +23,6 @@ end
 
 local GearingConfig = {}
 
-GearingConfig.Hatchback = {
-    Gearsets = {
-        { Id = "CAR_STOCK_6", Name = "Stock 6-speed", GearRatios = { 3.40, 2.05, 1.40, 1.07, 0.87, 0.73 } },
-        { Id = "CAR_CLOSE_6", Name = "Close-ratio 6-speed", GearRatios = { 3.15, 2.25, 1.72, 1.38, 1.14, 0.96 } },
-        { Id = "CAR_LONG_5", Name = "Long 5-speed", GearRatios = { 3.55, 1.96, 1.30, 0.97, 0.76 } },
-    },
-    FinalDrives = {
-        { Id = "FD_3_55", Name = "3.55", Ratio = 3.55 },
-        { Id = "FD_3_94", Name = "3.94", Ratio = 3.94 },
-        { Id = "FD_4_10", Name = "4.10 (stock)", Ratio = 4.10 },
-        { Id = "FD_4_44", Name = "4.44", Ratio = 4.44 },
-        { Id = "FD_4_77", Name = "4.77", Ratio = 4.77 },
-    },
-} :: GearingOptions
-
 GearingConfig.Supersport = {
     Gearsets = {
         { Id = "BIKE_STOCK_6", Name = "Stock 6-speed", GearRatios = { 2.60, 1.95, 1.62, 1.40, 1.25, 1.13 } },
@@ -52,9 +37,9 @@ GearingConfig.Supersport = {
     },
 } :: GearingOptions
 
--- Gearing choices for a vehicle kind (cars share the hatchback's, motorcycles the supersport's)
-function GearingConfig.ForKind(kind: string): GearingOptions
-    return if kind == "Motorcycle" then GearingConfig.Supersport else GearingConfig.Hatchback
+-- Gearing choices for a vehicle kind (every motorcycle shares the supersport's; the game has no cars)
+function GearingConfig.ForKind(_kind: string): GearingOptions
+    return GearingConfig.Supersport
 end
 
 -- Index of the option whose ratios match the vehicle's current gearing, or 1

@@ -39,8 +39,8 @@ local function Built(entrant: RaceTypes.Entrant): any
 end
 
 local club = Track.Build(TrackConfig.Tracks.CLUB_CIRCUIT)
-local stock = Entrant("Stock", "Hatchback")
-local clubRace = CircuitRace.Run({ stock, Entrant("Turbo", "Coupe"), Entrant("Bike", "Supersport") }, { TrackId = "CLUB_CIRCUIT", Laps = 2, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
+local stock = Entrant("Bike", "Supersport") -- The 600
+local clubRace = CircuitRace.Run({ stock, Entrant("LiterI4", "Superbike"), Entrant("LiterCP4", "Superbike") }, { TrackId = "CLUB_CIRCUIT", Laps = 2, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
 
 return function(test: TestRunner.TestContext)
     test.Case("every circuit closes on itself and its length is the sum of its segments", function()
@@ -76,9 +76,9 @@ return function(test: TestRunner.TestContext)
         noLift.LiftAreaRear = 0
         ExpectNear(VehicleSimulator.GetCornerSpeed(noLift, 40), math.sqrt(noLift.TireFriction * GRAVITY * 40), 1e-9)
         ExpectNear(VehicleSimulator.GetCornerSpeed(noLift, 40, 0.7), math.sqrt(0.7 * noLift.TireFriction * GRAVITY * 40), 1e-9, "wet")
-        local winged = Built(WithPart(Entrant("Stock", "Coupe"), "Aero", "AERO_CAR_WING", "Wing"))
-        local plain = Built(Entrant("Stock", "Coupe"))
-        ExpectTrue(VehicleSimulator.GetCornerSpeed(winged, 150) > VehicleSimulator.GetCornerSpeed(plain, 150), "wing")
+        local winged = Built(WithPart(stock, "Aero", "AERO_BIKE_WINGLETS", "Winglets"))
+        local plain = Built(stock)
+        ExpectTrue(VehicleSimulator.GetCornerSpeed(winged, 150) > VehicleSimulator.GetCornerSpeed(plain, 150), "winglets")
         ExpectEqual(VehicleSimulator.GetCornerSpeed(noLift, 0), math.huge)
     end)
 
@@ -130,7 +130,7 @@ return function(test: TestRunner.TestContext)
         ExpectTrue(before * before - entry * entry <= 2 * deceleration * 99 + 1, "braking within the planned deceleration")
     end)
 
-    test.Case("a circuit race: laps add up, the flying lap is quicker and the bike wins the club circuit", function()
+    test.Case("a circuit race: laps add up, the flying lap is quicker and a liter bike beats the 600", function()
         for _, lane in clubRace.Lanes do
             ExpectTrue(lane.Finished, lane.Name)
             local total = 0
@@ -142,7 +142,7 @@ return function(test: TestRunner.TestContext)
             ExpectEqual(lane.BestLap, lane.LapTimes[2])
             ExpectTrue(lane.FuelUsed > 0)
         end
-        ExpectEqual(clubRace.Lanes[clubRace.Order[1]].Name, "Bike")
+        ExpectTrue(clubRace.Lanes[clubRace.Order[1]].Name ~= "Bike", "a liter bike wins")
         ExpectEqual(clubRace.Winner, clubRace.Order[1])
         local first = clubRace.Lanes[clubRace.Order[1]].FinishTime :: number
         local second = clubRace.Lanes[clubRace.Order[2]].FinishTime :: number
@@ -154,14 +154,14 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(again.Lanes[1].FinishTime, clubRace.Lanes[1].FinishTime)
     end)
 
-    test.Case("grippier tyres lap faster; eco tyres lap slower", function()
+    test.Case("slicks lap faster; sport-touring tyres lap slower", function()
         local function Lap(entrant: RaceTypes.Entrant): number
             local result = CircuitRace.Run({ entrant }, { TrackId = "CLUB_CIRCUIT", Laps = 1, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
             return result.Lanes[1].FinishTime :: number
         end
         local base = Lap(stock)
-        ExpectTrue(Lap(WithPart(stock, "Tyres", "TYRE_CAR_SPORT", "Sport")) < base, "sport tyres")
-        ExpectTrue(Lap(WithPart(stock, "Tyres", "TYRE_CAR_ECO", "Eco")) > base, "eco tyres")
+        ExpectTrue(Lap(WithPart(stock, "Tyres", "TYRE_BIKE_SLICK", "Slicks")) < base, "slicks")
+        ExpectTrue(Lap(WithPart(stock, "Tyres", "TYRE_BIKE_STREET", "Touring")) > base, "sport-touring tyres")
     end)
 
     test.Case("a wet track is slower; unknown circuits and lap counts are refused", function()
@@ -172,24 +172,24 @@ return function(test: TestRunner.TestContext)
         ExpectEqual((CircuitRace.Run({ stock }, { TrackId = "CLUB_CIRCUIT", Laps = 0, MaxLapTime = 300 })), nil)
     end)
 
-    test.Case("endurance: fuel grows with distance and a healthy engine finishes unworn", function()
+    test.Case("endurance: fuel grows with distance and a healthy engine finishes with only service wear", function()
         local short = CircuitRace.Run({ stock }, { TrackId = "SPEED_OVAL", Laps = 2, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
         local long = CircuitRace.Run({ stock }, { TrackId = "SPEED_OVAL", Laps = 4, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
         local ratio = long.Lanes[1].FuelUsed / short.Lanes[1].FuelUsed
         ExpectTrue(ratio > 1.8 and ratio < 2.2, `fuel ratio {ratio}`)
-        ExpectEqual(long.Lanes[1].MinCondition, 1)
+        ExpectTrue(long.Lanes[1].MinCondition < 1 and long.Lanes[1].MinCondition > 0.999, `{long.Lanes[1].MinCondition}`)
         ExpectTrue(long.Lanes[1].MaxCoolantTemperature < 383.15, "below 110 C")
     end)
 
     test.Case("a lane that runs out of time ranks behind finishers by distance", function()
-        local result = CircuitRace.Run({ stock, Entrant("Bike", "Supersport") }, { TrackId = "CLUB_CIRCUIT", Laps = 1, MaxLapTime = 20 }) :: CircuitRace.CircuitResult
+        local result = CircuitRace.Run({ stock, Entrant("LiterCP4", "Superbike") }, { TrackId = "CLUB_CIRCUIT", Laps = 1, MaxLapTime = 20 }) :: CircuitRace.CircuitResult
         ExpectEqual(result.Winner, nil)
-        ExpectEqual(result.Order[1], 2, "bike covered more distance")
+        ExpectEqual(result.Order[1], 2, "the liter bike covered more distance")
         ExpectEqual(result.Lanes[1].DidNotFinish, "Ran out of time.")
     end)
 
     test.Case("roll race: green in the lowest gear under the shift point, more power wins", function()
-        local result = RollRace.Run({ stock, Entrant("Turbo", "Coupe") })
+        local result = RollRace.Run({ stock, Entrant("LiterCP4", "Superbike") })
         for _, lane in result.Lanes do
             ExpectTrue(lane.Finished, lane.Name)
             ExpectTrue((lane.TrapSpeed :: number) > result.RollSpeed)
@@ -197,17 +197,17 @@ return function(test: TestRunner.TestContext)
         end
         ExpectEqual(result.Winner, 2)
         local vehicle = Built(stock)
-        local gear = RollRace.GetGreenGear(vehicle, result.RollSpeed, 6000)
+        local gear = RollRace.GetGreenGear(vehicle, result.RollSpeed, 12000)
         ExpectTrue(gear >= 1)
         if gear > 1 then
             local rpmBelow = result.RollSpeed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, gear - 1) * 60 / (2 * math.pi)
-            ExpectTrue(rpmBelow >= 6000 - RollRace.GEAR_HEADROOM, "lower gear would be too close to the shift point")
+            ExpectTrue(rpmBelow >= 12000 - RollRace.GEAR_HEADROOM, "lower gear would be too close to the shift point")
         end
     end)
 
-    test.Case("top speed is drag limited for the stock car and a rear wing's drag lowers it", function()
-        local plain = TopSpeed.Run(Entrant("Stock", "Coupe"))
-        local winged = TopSpeed.Run(WithPart(Entrant("Stock", "Coupe"), "Aero", "AERO_CAR_WING", "Wing"))
+    test.Case("top speed: the winglets' drag lowers it", function()
+        local plain = TopSpeed.Run(stock)
+        local winged = TopSpeed.Run(WithPart(stock, "Aero", "AERO_BIKE_WINGLETS", "Winglets"))
         ExpectTrue(plain.Finished)
         ExpectEqual(plain.Limit, "Drag")
         ExpectTrue(winged.TopSpeed < plain.TopSpeed, `{winged.TopSpeed} vs {plain.TopSpeed}`)

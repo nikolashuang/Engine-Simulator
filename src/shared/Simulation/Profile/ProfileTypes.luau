@@ -9,6 +9,7 @@ local VehiclePartTypes = require("../Vehicle/VehiclePartTypes")
 export type SavedEngine = {
     Name: string,
     Assembly: EngineTypes.EngineAssembly, -- Parts, settings and tune
+    Record: EngineTypes.EngineRecord, -- Mileage, condition and rebuilds; only the server changes it
 }
 
 export type SavedVehicle = {

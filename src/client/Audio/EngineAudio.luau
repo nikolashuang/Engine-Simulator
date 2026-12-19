@@ -7,7 +7,10 @@
     The fader is the master gain (OUTPUT_GAIN): players cap at Volume 3, so loudness beyond
     that comes from here.
 
-    Up to four layers: the profile's own loop (low, recorded near idle) and optional Mid, High
+    A profile with a Chain plays that list instead: many loops cut along one rev sweep, each
+    blending into the next around the rpm it was recorded at, so the tone climbs without steps.
+
+    Otherwise up to four layers: the profile's own loop (low, recorded near idle) and optional Mid, High
     and Top loops. Each crossfades in with equal power as rpm rises through its BlendStart..
     BlendEnd (fractions of the rev limit), so each part of the rev range plays a recording made
     there instead of an idle sped up.
@@ -65,6 +68,7 @@ export type Voice = {
     Mid: LoopState,
     High: LoopState,
     Top: LoopState,
+    Chain: { LoopState }, -- One per profile.Chain layer; empty for profiles without a chain
     Level: number, -- Smoothed loudness before the crossfade gains
     Equalizer: AudioEqualizer,
     Profile: SoundProfile?,
@@ -111,6 +115,20 @@ local function NewEffectPlayer(folder: Folder, output: AudioFader, effect: Effec
     return player
 end
 
+local function NewLoop(folder: Folder, equalizer: AudioEqualizer, name: string): LoopState
+    local players = {}
+    for index = 1, 2 do
+        local player = Instance.new("AudioPlayer")
+        player.Name = name .. index
+        player.Looping = false
+        player.Volume = 0
+        player.Parent = folder
+        Connect(folder, player, equalizer)
+        players[index] = player
+    end
+    return { Players = players, Active = 1, Layer = nil }
+end
+
 function EngineAudio.New(parent: Instance): Voice
     local folder = Instance.new("Folder")
     folder.Name = "EngineAudio"
@@ -127,27 +145,14 @@ function EngineAudio.New(parent: Instance): Voice
     device.Parent = folder
     Connect(folder, output, device)
 
-    local function NewLoop(name: string): LoopState
-        local players = {}
-        for index = 1, 2 do
-            local player = Instance.new("AudioPlayer")
-            player.Name = name .. index
-            player.Looping = false
-            player.Volume = 0
-            player.Parent = folder
-            Connect(folder, player, equalizer)
-            players[index] = player
-        end
-        return { Players = players, Active = 1, Layer = nil }
-    end
-
     local effects = EngineSoundConfig.Effects
     local voice = {
         Folder = folder,
-        Low = NewLoop("Loop"),
-        Mid = NewLoop("Mid"),
-        High = NewLoop("High"),
-        Top = NewLoop("Top"),
+        Low = NewLoop(folder, equalizer, "Loop"),
+        Mid = NewLoop(folder, equalizer, "Mid"),
+        High = NewLoop(folder, equalizer, "High"),
+        Top = NewLoop(folder, equalizer, "Top"),
+        Chain = {},
         Level = 0,
         Equalizer = equalizer,
         Profile = nil,
@@ -176,6 +181,9 @@ local function StopAll(voice: Voice)
     StopLoop(voice.Mid)
     StopLoop(voice.High)
     StopLoop(voice.Top)
+    for _, loop in voice.Chain do
+        StopLoop(loop)
+    end
     voice.Level = 0
 end
 
@@ -199,6 +207,21 @@ function EngineAudio.SetProfile(voice: Voice, profile: SoundProfile)
     SetLayer(voice.Mid, profile.Mid)
     SetLayer(voice.High, profile.High)
     SetLayer(voice.Top, profile.Top)
+
+    for _, loop in voice.Chain do
+        for _, player in loop.Players do
+            player:Destroy()
+        end
+    end
+    voice.Chain = {}
+    if profile.Chain then
+        local equalizer = voice.Equalizer
+        for index, layer in profile.Chain do
+            local loop = NewLoop(voice.Folder, equalizer, "Chain" .. index .. "_")
+            SetLayer(loop, layer)
+            voice.Chain[index] = loop
+        end
+    end
 
     local starter = profile.Starter or EngineSoundConfig.Effects.Starter
     if voice.Starter.Asset ~= starter.Asset then
@@ -356,6 +379,41 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
     voice.Equalizer.HighGain = Approach(voice.Equalizer.HighGain, profile.HighGainDb + targetTreble, dt)
     voice.Equalizer.MidGain = Approach(voice.Equalizer.MidGain, targetTreble * 0.5, dt)
 
+    -- A profile pitched for one rev limit sounds the same at the same share of another
+    local scaledRpm = if profile.ReferenceMaxRpm then sound.Rpm * profile.ReferenceMaxRpm / sound.MaxRpm else sound.Rpm
+
+    -- Chain: closely spaced recordings along one rev sweep. Between two neighbours the sound
+    -- crossfades over the middle half of the gap (in log rpm), so each plays near its own pitch.
+    local chain = profile.Chain
+    if chain then
+        local count = #chain
+        local gains = table.create(count, 0)
+        local function Center(index: number): number
+            local layer = chain[index]
+            return layer.CenterRpm or layer.RecordedRpm
+        end
+        if scaledRpm <= Center(1) then
+            gains[1] = 1
+        elseif scaledRpm >= Center(count) then
+            gains[count] = 1
+        else
+            for index = 1, count - 1 do
+                local lower, upper = Center(index), Center(index + 1)
+                if scaledRpm < upper then
+                    local u = math.log(scaledRpm / lower) / math.log(upper / lower)
+                    local share = math.clamp((u - 0.25) / 0.5, 0, 1)
+                    gains[index] = math.cos(share * math.pi / 2)
+                    gains[index + 1] = math.sin(share * math.pi / 2)
+                    break
+                end
+            end
+        end
+        for index, loop in voice.Chain do
+            DriveLoop(loop, scaledRpm, voice.Level * gains[index])
+        end
+        return
+    end
+
     -- Each layer's share of the sound as rpm rises; equal power keeps the loudness steady
     local fraction = sound.Rpm / sound.MaxRpm
     local gains = { 1, 0, 0, 0 } -- Low, Mid, High, Top
@@ -370,10 +428,11 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
     if profile.Mid then HandOver(2, profile.MidBlendStart or 0.15, profile.MidBlendEnd or 0.35) end
     if profile.High then HandOver(3, profile.HighBlendStart or 0.35, profile.HighBlendEnd or 0.65) end
     if profile.Top then HandOver(4, profile.TopBlendStart or 0.65, profile.TopBlendEnd or 0.85) end
-    DriveLoop(voice.Low, sound.Rpm, voice.Level * gains[1])
-    DriveLoop(voice.Mid, sound.Rpm, voice.Level * gains[2])
-    DriveLoop(voice.High, sound.Rpm, voice.Level * gains[3])
-    DriveLoop(voice.Top, sound.Rpm, voice.Level * gains[4])
+    local rpm = scaledRpm
+    DriveLoop(voice.Low, rpm, voice.Level * gains[1])
+    DriveLoop(voice.Mid, rpm, voice.Level * gains[2])
+    DriveLoop(voice.High, rpm, voice.Level * gains[3])
+    DriveLoop(voice.Top, rpm, voice.Level * gains[4])
 end
 
 function EngineAudio.Destroy(voice: Voice)

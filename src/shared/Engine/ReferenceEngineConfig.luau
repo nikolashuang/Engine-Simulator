@@ -168,6 +168,8 @@ ReferenceEngineConfig.Inline4_2000 = {
         OverheatRate = 0.002, -- 10 K over: about 50 s to a blown gasket
         OilLimitTemperature = 423.15, -- 150 C, where oil films start to break down
         OilRate = 0.001,
+        ServiceLife = 10e6, -- Hard track use: about 1,500 (bike) to 2,500 (car) miles, like a club race engine (estimate)
+        ReferenceMep = 1.2e6, -- A full-throttle pull of a good NA engine (estimate)
     },
 } :: any
 

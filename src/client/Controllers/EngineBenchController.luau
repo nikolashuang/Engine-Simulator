@@ -41,7 +41,6 @@ local VehicleAssemblyConfig = require(Shared.Vehicle.VehicleAssemblyConfig)
 local VehiclePartTypes = require(Shared.Simulation.Vehicle.VehiclePartTypes)
 local VehicleBuild = require(Shared.Simulation.Vehicle.VehicleBuild)
 local Drivetrain = require(Shared.Simulation.Vehicle.Drivetrain)
-local ReferenceEngineConfig = require(Shared.Engine.ReferenceEngineConfig)
 local Units = require(Shared.Utilities.Units)
 local DynoGraph = require(script.Parent.Parent.UI.DynoGraph)
 local Tachometer = require(script.Parent.Parent.UI.Tachometer)
@@ -75,7 +74,12 @@ local SLOT_TITLES: { [ComponentTypes.ComponentCategory]: string } = {
 local DESIGN_SIZE = Vector2.new(1480, 880)
 local PRESETS_PER_ROW = 4
 local PRESET_LABELS: { [string]: string } = {
+    Single = "1 CYL",
+    ParallelTwin = "TWIN",
+    CP3 = "CP3",
+    Triple = "TRIPLE",
     Bike = "600",
+    VTwin = "V-TWIN",
     LiterI4 = "HS I4",
     LiterCP4 = "HS CP4",
     LiterV4 = "HS V4",
@@ -108,10 +112,10 @@ local GEARBOX_NAMES = {
 local EngineBenchController = {}
 
 local registry = ComponentRegistry.Default
-local config: EngineTypes.EngineConfiguration = ReferenceEngineConfig.Inline4_2000
-local currentAssembly: EngineTypes.EngineAssembly? = nil -- nil = hand-written reference engine
-local vehicleAssembly: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
-local vehicle: VehicleTypes.VehicleConfiguration = VehicleBuild.Build(vehicleAssembly, nil).Vehicle :: VehicleTypes.VehicleConfiguration
+local currentAssembly: EngineTypes.EngineAssembly? = AssemblyConfig.Presets.Bike -- The game is motorcycles only: the bench starts on the 600
+local config: EngineTypes.EngineConfiguration = EngineAssembly.Build(AssemblyConfig.Presets.Bike, registry).Config :: EngineTypes.EngineConfiguration
+local vehicleAssembly: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
+local vehicle: VehicleTypes.VehicleConfiguration = VehicleBuild.Build(vehicleAssembly, currentAssembly, registry).Vehicle :: VehicleTypes.VehicleConfiguration
 local vehicleProblem: string? = nil -- Why the chosen vehicle cannot take this engine (the last good one is kept)
 local vehicleState = VehicleSimulator.NewState(config)
 local state = vehicleState.Engine
@@ -504,19 +508,19 @@ local function ShowAssemblyResult(result: EngineTypes.AssemblyResult?)
         local definition = if id then ComponentRegistry.Get(registry, id) else nil
         label.Text = if definition then (definition :: any).Name
             elseif assembly and ComponentRegistry.OPTIONAL_CATEGORIES[category] then "none (naturally aspirated)"
-            else "reference (typed-in)"
+            else "-"
     end
 
     if revLimitLabel then
-        revLimitLabel.Text = if assembly then `Rev limit: {assembly.Settings.RevLimitRpm} rpm` else "Rev limit: reference"
+        revLimitLabel.Text = if assembly then `Rev limit: {assembly.Settings.RevLimitRpm} rpm` else "Rev limit: -"
     end
 
     if not outcomeLabel or not derivedLabel or not issuesLabel then return end
 
     if not result then
-        outcomeLabel.Text = "Reference engine"
+        outcomeLabel.Text = "No engine"
         outcomeLabel.TextColor3 = COLORS.Muted
-        derivedLabel.Text = "Hand-written Phase 1 config. Pick a preset or change a part to build from components."
+        derivedLabel.Text = "Pick a preset or change a part to build from components."
         issuesLabel.Text = ""
         return
     end
@@ -565,17 +569,8 @@ local function SetAssembly(assembly: EngineTypes.EngineAssembly)
     ShowAssemblyResult(result)
 end
 
-local function SelectReference()
-    currentAssembly = nil
-    DynoController.SetAssembly(nil)
-    ApplyConfig(ReferenceEngineConfig.Inline4_2000)
-    RebuildVehicle()
-    ShowAssemblyResult(nil)
-end
-
 local function CyclePart(category: ComponentTypes.ComponentCategory, direction: number)
-    -- Changing a part on the reference engine starts from the stock parts
-    local assembly = currentAssembly or AssemblyConfig.Presets.Stock
+    local assembly = currentAssembly or AssemblyConfig.Presets.Bike
     local options = ComponentRegistry.GetCategory(registry, category)
     if #options == 0 then return end
 
@@ -593,7 +588,7 @@ local function CyclePart(category: ComponentTypes.ComponentCategory, direction: 
 end
 
 local function StepRevLimit(direction: number)
-    local assembly = currentAssembly or AssemblyConfig.Presets.Stock
+    local assembly = currentAssembly or AssemblyConfig.Presets.Bike
     local settings = assembly.Settings
     SetAssembly(EngineAssembly.WithSettings(assembly, settings.IdleRpm, math.max(settings.IdleRpm + 1000, settings.RevLimitRpm + direction * REV_LIMIT_STEP)))
 end
@@ -613,7 +608,7 @@ local function BuildAssemblyPanel(root: Instance)
     local heading = Label(panel, "Engine build", 18, COLORS.Text, Enum.Font.GothamBold)
     heading.LayoutOrder = 1
 
-    local presetNames = { "Ref" }
+    local presetNames = {}
     for _, key in AssemblyConfig.PRESET_ORDER do
         table.insert(presetNames, key)
     end
@@ -635,20 +630,12 @@ local function BuildAssemblyPanel(root: Instance)
         button.TextSize = 12
         button.LayoutOrder = order
         button.Activated:Connect(function()
-            -- A bike engine only fits its own frame; car engines go back in the hatchback
+            -- A bike engine only fits its own frame
             local target = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
-            if VehicleAssemblyConfig.IsBikeEngine(key) then
-                if vehicleAssembly.Parts.Chassis ~= target.Parts.Chassis then
-                    vehicleAssembly = target
-                end
-            elseif vehicle.Kind == "Motorcycle" then
+            if vehicleAssembly.Parts.Chassis ~= target.Parts.Chassis then
                 vehicleAssembly = target
             end
-            if key == "Ref" then
-                SelectReference()
-            else
-                SetAssembly((AssemblyConfig.Presets :: any)[key])
-            end
+            SetAssembly((AssemblyConfig.Presets :: any)[key])
         end)
     end
 
@@ -937,7 +924,6 @@ local function BuildGui(playerGui: PlayerGui)
     RefreshButtons()
     RefreshEngineInfo()
     RefreshDriveButtons()
-    ShowAssemblyResult(nil)
 end
 
 --LIVE UPDATE--
@@ -1161,7 +1147,7 @@ function EngineBenchController.Init()
 
     local player = Players.LocalPlayer
     BuildGui(player:WaitForChild("PlayerGui") :: PlayerGui)
-    RunDyno()
+    SetAssembly(AssemblyConfig.Presets.Bike)
     GarageController.SetChangeListener(SetVehicleAssembly)
     ProfileController.SetLoadListeners(function(assembly: EngineTypes.EngineAssembly)
         if assembly.Tune then DynoController.SetTune(assembly.Tune :: EngineTypes.EcuTune) end
@@ -1174,7 +1160,7 @@ function EngineBenchController.Init()
     end)
 
     local voice = EngineAudio.New(game:GetService("SoundService"))
-    EngineAudio.SetProfile(voice, EngineSoundConfig.Car)
+    EngineAudio.SetProfile(voice, EngineSoundConfig.Motorcycle)
     engineVoice = voice
 
     ContextActionService:BindActionAtPriority("EngineBench", OnBenchKey, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.I, Enum.KeyCode.R, Enum.KeyCode.W, Enum.KeyCode.S, Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.U, Enum.KeyCode.T, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.B)

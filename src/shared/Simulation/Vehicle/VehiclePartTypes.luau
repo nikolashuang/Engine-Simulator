@@ -56,6 +56,7 @@ export type TyreDefinition = {
     Friction: number, -- Peak friction coefficient
     SlipPeak: number,
     SlidingFactor: number,
+    LateralFriction: number?, -- Peak cornering friction when it differs from Friction (game allowance on race slicks)
     RollingResistance: number,
     Mass: number, -- kg, full set
     Inertia: number, -- kg*m^2, full set

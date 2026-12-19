@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineKnock = require("../src/shared/Simulation/Engine/EngineKnock")
 local EngineEcu = require("../src/shared/Simulation/Engine/EngineEcu")
@@ -27,8 +28,13 @@ local DT = EngineSimulator.FIXED_DT
 local AMBIENT = 101325
 local INTAKE = 298.15
 
+-- Builds with the car family available too (tests/CarFixtures)
+local function BuildAssembly(assembly: any): any
+    return EngineAssembly.Build(assembly, CarFixtures.Registry)
+end
+
 local function Preset(name: string): EngineAssembly
-    return (AssemblyConfig.Presets :: any)[name] :: EngineAssembly
+    return ((CarFixtures.Presets :: any)[name] or (AssemblyConfig.Presets :: any)[name]) :: EngineAssembly
 end
 
 local function Tune(changes: { [string]: any }): EcuTune
@@ -40,7 +46,7 @@ local function Tune(changes: { [string]: any }): EcuTune
 end
 
 local function Build(preset: string, changes: { [string]: any }): EngineConfiguration
-    local result = EngineAssembly.Build(EngineAssembly.WithTune(Preset(preset), Tune(changes)))
+    local result = BuildAssembly(EngineAssembly.WithTune(Preset(preset), Tune(changes)))
     assert(result.Config, `{preset} did not build`)
     return result.Config
 end
@@ -159,7 +165,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("extra advance without knock control knocks", function()
-        local result = EngineAssembly.Build(EngineAssembly.WithTune(Preset("Track"), Tune({ SparkOffset = 6, KnockControl = false })))
+        local result = BuildAssembly(EngineAssembly.WithTune(Preset("Track"), Tune({ SparkOffset = 6, KnockControl = false })))
         ExpectTrue(EngineAssembly.HasIssue(result, "ADVANCE_WITHOUT_KNOCK_CONTROL"))
         assert(result.Config)
         local codes = {}
@@ -170,11 +176,11 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("lean full-load lambda is flagged; out-of-range tunes and unknown fuel are refused", function()
-        ExpectTrue(EngineAssembly.HasIssue(EngineAssembly.Build(EngineAssembly.WithTune(Preset("Stock"), Tune({ WotLambda = 1.0 }))), "LEAN_FULL_LOAD"))
-        local badFuel = EngineAssembly.Build(EngineAssembly.WithTune(Preset("Stock"), Tune({ FuelGrade = "ROCKET" })))
+        ExpectTrue(EngineAssembly.HasIssue(BuildAssembly(EngineAssembly.WithTune(Preset("Stock"), Tune({ WotLambda = 1.0 }))), "LEAN_FULL_LOAD"))
+        local badFuel = BuildAssembly(EngineAssembly.WithTune(Preset("Stock"), Tune({ FuelGrade = "ROCKET" })))
         ExpectEqual(badFuel.Outcome, "CannotAssemble")
         ExpectTrue(EngineAssembly.HasIssue(badFuel, "UNKNOWN_FUEL"))
-        ExpectEqual(EngineAssembly.Build(EngineAssembly.WithTune(Preset("Stock"), Tune({ SparkOffset = 30 }))).Outcome, "CannotAssemble")
+        ExpectEqual(BuildAssembly(EngineAssembly.WithTune(Preset("Stock"), Tune({ SparkOffset = 30 }))).Outcome, "CannotAssemble")
     end)
 
     test.Case("tune survives part and settings changes", function()

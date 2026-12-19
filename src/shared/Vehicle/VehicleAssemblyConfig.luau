@@ -1,6 +1,7 @@
 --!strict
 
--- Preset vehicles built from VehiclePartConfig parts. Fictional; the engine is chosen separately.
+-- Preset motorcycles built from VehiclePartConfig parts. Fictional; the engine is chosen separately.
+-- The game is motorcycles only (Nikolas, 2026-12-19).
 
 local VehiclePartTypes = require("../Simulation/Vehicle/VehiclePartTypes")
 
@@ -9,18 +10,6 @@ type VehicleAssembly = VehiclePartTypes.VehicleAssembly
 local VehicleAssemblyConfig = {}
 
 VehicleAssemblyConfig.Presets = table.freeze({
-    Hatchback = table.freeze({
-        Name = "Hatchback",
-        Parts = table.freeze({ Chassis = "CHASSIS_HATCH_FWD", Tyres = "TYRE_CAR_STREET", Suspension = "SUSP_CAR_STOCK", Aero = "AERO_CAR_NONE" }),
-        GearsetId = "CAR_STOCK_6",
-        FinalDriveId = "FD_4_10",
-    }) :: VehicleAssembly,
-    Coupe = table.freeze({
-        Name = "Coupe",
-        Parts = table.freeze({ Chassis = "CHASSIS_COUPE_RWD", Tyres = "TYRE_CAR_SPORT", Suspension = "SUSP_CAR_STOCK", Aero = "AERO_CAR_LIP" }),
-        GearsetId = "CAR_STOCK_6",
-        FinalDriveId = "FD_3_94",
-    }) :: VehicleAssembly,
     Supersport = table.freeze({
         Name = "Supersport",
         Parts = table.freeze({ Chassis = "CHASSIS_SUPERSPORT", Tyres = "TYRE_BIKE_SPORT", Suspension = "SUSP_BIKE_STOCK", Aero = "AERO_BIKE_NONE" }),
@@ -35,11 +24,16 @@ VehicleAssemblyConfig.Presets = table.freeze({
     }) :: VehicleAssembly,
 })
 
-VehicleAssemblyConfig.PRESET_ORDER = { "Hatchback", "Coupe", "Supersport", "Superbike" }
+VehicleAssemblyConfig.PRESET_ORDER = { "Supersport", "Superbike" }
 
 -- Bike engines fit only their own frame
 local BIKE_FOR_ENGINE: { [string]: string } = {
+    Single = "Supersport",
+    ParallelTwin = "Supersport",
+    CP3 = "Supersport",
+    Triple = "Supersport",
     Bike = "Supersport",
+    VTwin = "Superbike",
     LiterI4 = "Superbike",
     LiterCP4 = "Superbike",
     LiterV4 = "Superbike",
@@ -47,7 +41,7 @@ local BIKE_FOR_ENGINE: { [string]: string } = {
 
 -- The preset that suits an engine preset
 function VehicleAssemblyConfig.ForEnginePreset(enginePreset: string): string
-    return BIKE_FOR_ENGINE[enginePreset] or "Hatchback"
+    return BIKE_FOR_ENGINE[enginePreset] or "Supersport"
 end
 
 function VehicleAssemblyConfig.IsBikeEngine(enginePreset: string): boolean

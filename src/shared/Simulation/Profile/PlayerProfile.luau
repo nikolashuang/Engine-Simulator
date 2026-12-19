@@ -1,8 +1,8 @@
 --!strict
 
 --[[
-    A player's saved data: owned parts, saved engines and vehicles, the setup they race other
-    players with, and their race record. Pure so it runs under Lune; ProfileService owns one per
+    A player's saved data: owned parts, saved engines (with their mileage and condition) and
+    vehicles, the setup they race other players with, and their race record. Pure so it runs under Lune; ProfileService owns one per
     player and does the DataStore work.
 
     Everything loaded from storage goes through Load, which checks it the same way a client
@@ -11,6 +11,8 @@
 
 local ProfileTypes = require("./ProfileTypes")
 local Inventory = require("./Inventory")
+local EngineMileage = require("../Engine/EngineMileage")
+local EngineTypes = require("../Engine/EngineTypes")
 local DynoRequest = require("../Dyno/DynoRequest")
 local DragRequest = require("../Race/DragRequest")
 local DragRace = require("../Race/DragRace")
@@ -52,19 +54,33 @@ end
 
 --CHECKING--
 
-function PlayerProfile.SanitizeEngine(raw: any): (SavedEngine?, string?)
+-- keepRecord: take the stored mileage record (loading saved data). A client's record is never kept.
+-- First part id that is not in either catalogue (saved car builds from before the game went motorcycle only)
+local function FindUnknownPart(parts: { [string]: any }): string?
+    for _, id in parts do
+        if type(id) == "string" and not Inventory.IsKnownPart(id) then return id end
+    end
+    return nil
+end
+
+function PlayerProfile.SanitizeEngine(raw: any, keepRecord: boolean?): (SavedEngine?, string?)
     if type(raw) ~= "table" then return nil, "Engine must be a table." end
     local assembly = raw.Assembly
     if type(assembly) ~= "table" then return nil, "Engine needs Assembly." end
     local request, problem = DynoRequest.Sanitize({ Name = raw.Name, Parts = assembly.Parts, Settings = assembly.Settings, Tune = assembly.Tune })
     if not request then return nil, problem end
-    return { Name = request.Name, Assembly = DynoRequest.ToAssembly(request) }, nil
+    local unknown = FindUnknownPart(request.Parts)
+    if unknown then return nil, `{unknown} is not in the game (car parts were removed).` end
+    local record = if keepRecord then EngineMileage.Sanitize(raw.Record) else EngineMileage.New()
+    return { Name = request.Name, Assembly = DynoRequest.ToAssembly(request), Record = record }, nil
 end
 
 function PlayerProfile.SanitizeVehicle(raw: any): (SavedVehicle?, string?)
     if type(raw) ~= "table" then return nil, "Vehicle must be a table." end
     local vehicle, problem = DragRequest.SanitizeVehicle(raw.Vehicle)
     if not vehicle then return nil, problem end
+    local unknown = FindUnknownPart(vehicle.Parts)
+    if unknown then return nil, `{unknown} is not in the game (cars were removed).` end
     local name = DynoRequest.DEFAULT_NAME
     if type(raw.Name) == "string" and #raw.Name > 0 then
         name = string.sub(raw.Name, 1, DynoRequest.MAX_NAME_LENGTH)
@@ -112,7 +128,7 @@ function PlayerProfile.Load(raw: any, sandbox: boolean?): (Profile?, { string })
     if type(raw.Engines) == "table" then
         for index, entry in raw.Engines do
             if #profile.Engines >= PlayerProfile.MAX_ENGINES then break end
-            local engine, problem = PlayerProfile.SanitizeEngine(entry)
+            local engine, problem = PlayerProfile.SanitizeEngine(entry, true)
             if engine then
                 table.insert(profile.Engines, engine)
             else
@@ -189,13 +205,35 @@ local function FixActive(active: number?, removed: number): number?
     return if active > removed then active - 1 else active
 end
 
--- slot nil = a new slot
+-- slot nil = a new slot (a new engine, zero miles). Saving over a slot changes the same engine:
+-- it keeps its mileage, and only parts whose id changed are new. A different block is a new engine.
 function PlayerProfile.SaveEngine(profile: Profile, slot: any, raw: any): (boolean, string?)
     local engine, problem = PlayerProfile.SanitizeEngine(raw)
     if not engine then return false, problem end
     local missing = Inventory.Missing(profile.Inventory, engine.Assembly, nil)
     if #missing > 0 then return false, MissingMessage(missing) end
+
+    local index = if slot ~= nil then SanitizeSlot(slot, #profile.Engines) else nil
+    local old = if index then profile.Engines[index] else nil
+    if old and old.Assembly.Parts.Block == engine.Assembly.Parts.Block then
+        EngineMileage.FitParts(old.Record, old.Assembly.Parts, engine.Assembly.Parts)
+        engine.Record = old.Record
+    end
     return SaveInto(profile.Engines, PlayerProfile.MAX_ENGINES, slot, engine)
+end
+
+-- Sandbox: rebuilds are free until the economy is decided
+function PlayerProfile.RebuildEngine(profile: Profile, slot: any, kind: any): (boolean, string?)
+    local index = SanitizeSlot(slot, #profile.Engines)
+    if not index then return false, "That slot does not exist." end
+    if kind ~= "TopEnd" and kind ~= "Full" then return false, "Choose a top-end or full rebuild." end
+    return EngineMileage.Rebuild(profile.Engines[index].Record, kind)
+end
+
+-- The record a race on the active engine adds its miles to, or nil
+function PlayerProfile.GetActiveRecord(profile: Profile): EngineTypes.EngineRecord?
+    local engine = if profile.Active.Engine then profile.Engines[profile.Active.Engine] else nil
+    return if engine then engine.Record else nil
 end
 
 function PlayerProfile.SaveVehicle(profile: Profile, slot: any, raw: any): (boolean, string?)
@@ -258,11 +296,30 @@ function PlayerProfile.GetEntrant(profile: Profile, displayName: string): (RaceT
     local vehicle = profile.Vehicles[vehicleSlot]
     local missing = Inventory.Missing(profile.Inventory, engine.Assembly, vehicle.Vehicle)
     if #missing > 0 then return nil, MissingMessage(missing) end
+    if engine.Record.Failure then return nil, `{displayName}'s {engine.Name} is broken; rebuild it first.` end
 
     local entrant = DragRace.NewEntrant(`{displayName}: {engine.Name}`, DeepCopy(engine.Assembly), DeepCopy(vehicle.Vehicle))
+    entrant.Condition = table.clone(engine.Record.Condition)
     entrant.LaunchRpm = profile.Active.LaunchRpm or entrant.LaunchRpm
     entrant.ShiftRpm = profile.Active.ShiftRpm or entrant.ShiftRpm
     return entrant, nil
+end
+
+-- Puts saved engine slot's parts and wear into an entrant (live driving). Returns the entrant and
+-- the record the run's miles go to.
+function PlayerProfile.UseSavedEngine(profile: Profile, slot: any, entrant: RaceTypes.Entrant): (RaceTypes.Entrant?, EngineTypes.EngineRecord?, string?)
+    local index = SanitizeSlot(slot, #profile.Engines)
+    if not index then return nil, nil, "That engine slot does not exist." end
+    local engine = profile.Engines[index]
+    local missing = Inventory.Missing(profile.Inventory, engine.Assembly, nil)
+    if #missing > 0 then return nil, nil, MissingMessage(missing) end
+    if engine.Record.Failure then return nil, nil, `{engine.Name} is broken; rebuild it first.` end
+
+    local copy = table.clone(entrant)
+    copy.Name = engine.Name
+    copy.Assembly = DeepCopy(engine.Assembly)
+    copy.Condition = table.clone(engine.Record.Condition)
+    return copy, engine.Record, nil
 end
 
 -- quarterMile = the ET of a finished drag race (nil for other events and non-finishes)

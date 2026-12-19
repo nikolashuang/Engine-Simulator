@@ -100,6 +100,8 @@ function EngineSimulator.NewState(config: EngineConfiguration, startTemperature:
         HeatRejected = 0,
         Condition = EngineWear.NewCondition(),
         Failure = nil,
+        Revolutions = 0,
+        RunTime = 0,
 
         TurboSpeed = if config.ForcedInduction then EngineTurbo.IDLE_SHAFT_SPEED else 0,
         BoostPressure = EngineSimulator.Environment.AMBIENT_PRESSURE,
@@ -294,6 +296,10 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     end
     state.CrankAngle = (state.CrankAngle + angularVelocity * dt) % FOUR_STROKE_CYCLE_ANGLE
     state.Time += dt
+    if angularVelocity > 0 then
+        state.Revolutions += angularVelocity * dt / (2 * math.pi)
+        state.RunTime += dt
+    end
 
     state.Rpm = angularVelocity / RADIANS_PER_SECOND_PER_RPM
     state.IsRunning = canFire and result.IndicatedMep > 0
@@ -332,7 +338,10 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     end
 
     local rates = EngineWear.GetRates(config, state.Rpm, result.MeanPistonSpeed, state.KnockIntensity, state.CoolantTemperature, state.OilTemperature)
-    local failed = EngineWear.Step(state.Condition, rates, dt)
+    local warmOil = config.Thermal.WarmOilTemperature
+    local coldness = if warmOil > ambientTemperature then (warmOil - state.OilTemperature) / (warmOil - ambientTemperature) else 0
+    local serviceRates = EngineWear.GetServiceRates(config, state.Rpm, if canFire then result.IndicatedMep else 0, coldness)
+    local failed = EngineWear.Step(state.Condition, rates, dt, serviceRates)
     if failed and not state.Failure then
         state.Failure = failed
         state.IsRunning = false

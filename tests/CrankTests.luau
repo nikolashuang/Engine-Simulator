@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineCrank = require("../src/shared/Simulation/Engine/EngineCrank")
 local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
@@ -23,7 +24,7 @@ local ExpectEqual = TestRunner.ExpectEqual
 type CylinderPlacement = EngineTypes.CylinderPlacement
 
 local DT = EngineSimulator.FIXED_DT
-local Presets = AssemblyConfig.Presets
+local Presets = setmetatable(table.clone(CarFixtures.Presets) :: any, { __index = AssemblyConfig.Presets }) -- Bikes, plus the 2.0 car family as a baseline
 
 local function Inline(pins: { number }): { CylinderPlacement }
     local banks, offsets = {}, {}
@@ -53,7 +54,7 @@ local function Intervals(cylinders: { CylinderPlacement }, order: { number }): s
 end
 
 local function Build(key: string): EngineTypes.EngineConfiguration
-    local result = EngineAssembly.Build((Presets :: any)[key])
+    local result = EngineAssembly.Build((Presets :: any)[key], CarFixtures.Registry)
     ExpectEqual(result.Outcome, "Compatible", key)
     return result.Config :: EngineTypes.EngineConfiguration
 end
@@ -168,6 +169,34 @@ return function(test: TestRunner.TestContext)
         ExpectNear(v4Derived.Balance.PrimaryForce, 0, 1e-9)
         ExpectNear(v4Derived.Balance.PrimaryCouple, 0, 1e-9)
         ExpectNear(v4Derived.Balance.InertiaTorque, 0, 1e-9)
+    end)
+
+    test.Case("smaller bikes: single, 270 twin, V-twin and both triples fire as their layouts should", function()
+        local expected = {
+            Single = { "Inline", 1, "720", 0.69 },
+            ParallelTwin = { "Inline", 2, "450-270", 0.69 }, -- The 270 beat, counted from cylinder 1
+            VTwin = { "V", 2, "450-270", 0.996 }, -- The same beat as 270-450, counted from the front cylinder
+            CP3 = { "Inline", 3, "240-240-240", 0.89 },
+            Triple = { "Inline", 3, "240-240-240", 0.765 },
+        }
+        for key, want in expected do
+            local config = Build(key)
+            local derived = (EngineAssembly.Build((Presets :: any)[key]).Derived :: any)
+            ExpectEqual(config.Layout, want[1], key)
+            ExpectEqual(config.CylinderCount, want[2], key)
+            local intervals = {}
+            for index, interval in derived.FiringIntervals do
+                intervals[index] = math.floor(interval + 0.5)
+            end
+            ExpectEqual(table.concat(intervals, "-"), want[3], key)
+            local litres = config.CylinderCount * math.pi / 4 * config.Bore * config.Bore * config.Stroke * 1000
+            ExpectNear(litres, want[4], 0.006, `{key} is {litres} L`)
+            ExpectTrue(VehicleBuild.Build((VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)], (Presets :: any)[key]).Outcome == "Compatible", `{key} fits its frame`)
+        end
+        -- A triple's 120 deg pins leave no free primary or secondary force, only a rocking couple
+        local triple = (EngineAssembly.Build(Presets.Triple).Derived :: any).Balance
+        ExpectNear(triple.PrimaryForce, 0, 1e-9)
+        ExpectTrue(triple.PrimaryCouple > 0)
     end)
 
     test.Case("no power from the crank: I4 and CP4 dyno the same, the heavier crossplane crank revs slower", function()
@@ -315,7 +344,7 @@ return function(test: TestRunner.TestContext)
         for _, key in { "LiterI4", "LiterCP4", "LiterV4", "Bike" } do
             local frame = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
             local vehicle = VehicleBuild.Build(frame, (Presets :: any)[key]).Vehicle :: any
-            local config = EngineAssembly.Build((Presets :: any)[key]).Config :: any
+            local config = EngineAssembly.Build((Presets :: any)[key], CarFixtures.Registry).Config :: any
             local state = VehicleSimulator.NewState(config)
             local input = VehicleSimulator.NewInput()
             EngineSimulator.SetRunning(config, state.Engine, config.Limits.IdleRpm)
@@ -345,7 +374,7 @@ return function(test: TestRunner.TestContext)
         -- fuel came back the revs jumped and the overrun cut struck again (a hiccup before idling)
         for _, case in { { "LiterI4", true }, { "LiterCP4", true }, { "LiterV4", true }, { "Bike", true }, { "Stock", false }, { "Turbo", false } } do
             local key, isBike = case[1] :: string, case[2] :: boolean
-            local config = EngineAssembly.Build((Presets :: any)[key]).Config :: any
+            local config = EngineAssembly.Build((Presets :: any)[key], CarFixtures.Registry).Config :: any
             local state = EngineSimulator.NewState(config)
             EngineSimulator.SetRunning(config, state, config.Limits.IdleRpm)
             local input: any = { Throttle = 0, IgnitionOn = true, StarterEngaged = false, LoadTorque = 0 }

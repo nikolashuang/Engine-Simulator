@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineTurbo = require("../src/shared/Simulation/Engine/EngineTurbo")
 local EngineSimulator = require("../src/shared/Simulation/Engine/EngineSimulator")
@@ -24,7 +25,7 @@ local AMBIENT = EngineSimulator.Environment.AMBIENT_PRESSURE
 local AMBIENT_TEMPERATURE = EngineSimulator.Environment.AMBIENT_TEMPERATURE
 
 local function WithTurbo(turboId: string?, boostTarget: number?): EngineAssembly
-    local assembly = EngineAssembly.ReplacePart(AssemblyConfig.Presets.Turbo, "Turbo", turboId)
+    local assembly = EngineAssembly.ReplacePart(CarFixtures.Presets.Turbo, "Turbo", turboId)
     if boostTarget then
         local tune = table.clone(EngineEcu.DEFAULT_TUNE)
         tune.BoostTarget = boostTarget
@@ -34,7 +35,7 @@ local function WithTurbo(turboId: string?, boostTarget: number?): EngineAssembly
 end
 
 local function Build(assembly: EngineAssembly): EngineConfiguration
-    local result = EngineAssembly.Build(assembly)
+    local result = EngineAssembly.Build(assembly, CarFixtures.Registry)
     assert(result.Config, "build failed")
     return result.Config
 end
@@ -61,7 +62,7 @@ local function TorqueAt(dyno: EngineTypes.DynoResult, rpm: number): number
 end
 
 return function(test: TestRunner.TestContext)
-    local small = AssemblyConfig.Presets.Turbo
+    local small = CarFixtures.Presets.Turbo
     local smallConfig = Build(small)
     local largeConfig = Build(WithTurbo("TURBO_LARGE"))
     local naConfig = Build(WithTurbo(nil))
@@ -166,7 +167,7 @@ return function(test: TestRunner.TestContext)
     test.Case("turbo kits only fit their own head family; no turbo is naturally aspirated", function()
         ExpectEqual(naConfig.ForcedInduction, nil)
         local bike = EngineAssembly.ReplacePart(AssemblyConfig.Presets.Bike, "Turbo", "TURBO_SMALL")
-        local result = EngineAssembly.Build(bike)
+        local result = EngineAssembly.Build(bike, CarFixtures.Registry)
         ExpectEqual(result.Outcome, "CannotAssemble")
         ExpectTrue(EngineAssembly.HasIssue(result, "TURBO_DOES_NOT_FIT_HEAD"))
     end)
@@ -182,8 +183,10 @@ return function(test: TestRunner.TestContext)
         local refused = DynoRequest.Sanitize(raw)
         ExpectEqual(refused, nil)
 
+        -- Turbos belong to the 2.0 car family, which is not in the motorcycle game's catalogue
         local response = DynoSession.Run(DynoSession.New(), { Name = "t", Parts = table.clone(small.Parts), Settings = table.clone(small.Settings) }, 0)
         assert(response.Run)
-        ExpectTrue(response.Run.PeakBoost > 30000)
+        ExpectEqual(response.Run.Outcome, "CannotAssemble")
+        ExpectTrue(not response.Run.HasCurve)
     end)
 end

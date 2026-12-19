@@ -12,12 +12,14 @@ type Entrant = RaceTypes.Entrant
 export type StartRequest = {
     Entrant: Entrant,
     Settings: LiveSession.LiveSettings,
+    EngineSlot: number?, -- Drive a saved engine: the server swaps in its parts and wear and adds the miles
 }
 
 local LiveRequest = {}
 
 LiveRequest.MODES = { "TimeTrial", "Drag", "TopSpeed" } :: { LiveSession.LiveMode }
 LiveRequest.TRANSMISSIONS = { "Automatic", "Sequential", "Manual" } :: { LiveSession.TransmissionMode }
+LiveRequest.MAX_ENGINE_SLOT = 64 -- Above any profile's slot count; the profile checks the real count
 LiveRequest.MAX_COUNTER = 2 ^ 31 -- Shift counters past this are refused (they only ever count up)
 
 local function IsFinite(value: any): boolean
@@ -61,7 +63,12 @@ function LiveRequest.SanitizeStart(raw: any): (StartRequest?, string?)
     }
     if not LiveSession.GetTrack(settings) then return nil, "That track is not a circuit." end
 
-    return { Entrant = entrant, Settings = settings }, nil
+    local engineSlot = raw.EngineSlot
+    if engineSlot ~= nil and (not IsFinite(engineSlot) or engineSlot % 1 ~= 0 or engineSlot < 1 or engineSlot > LiveRequest.MAX_ENGINE_SLOT) then
+        return nil, "That engine slot does not exist."
+    end
+
+    return { Entrant = entrant, Settings = settings, EngineSlot = engineSlot }, nil
 end
 
 -- Controls are clamped rather than refused, except shift counters, which must be whole and count up
@@ -83,13 +90,14 @@ function LiveRequest.SanitizeControls(raw: any): LiveSession.LiveControls?
 end
 
 -- Client side: the start request for an entrant (inverse of SanitizeStart)
-function LiveRequest.FromSettings(entrant: Entrant, settings: LiveSession.LiveSettings): any
+function LiveRequest.FromSettings(entrant: Entrant, settings: LiveSession.LiveSettings, engineSlot: number?): any
     return {
         Entrant = DragRequest.FromEntrant(entrant),
         Mode = settings.Mode,
         TrackId = settings.TrackId,
         Laps = settings.Laps,
         Transmission = settings.Transmission,
+        EngineSlot = engineSlot,
     }
 end
 

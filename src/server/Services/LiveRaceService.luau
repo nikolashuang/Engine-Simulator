@@ -13,7 +13,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LiveSession = require(Shared.Simulation.Race.LiveSession)
 local LiveRequest = require(Shared.Simulation.Race.LiveRequest)
 local VehicleBuild = require(Shared.Simulation.Vehicle.VehicleBuild)
+local EngineMileage = require(Shared.Simulation.Engine.EngineMileage)
+local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
+local PlayerProfile = require(Shared.Simulation.Profile.PlayerProfile)
 local LapRecordService = require(script.Parent.LapRecordService)
+local ProfileService = require(script.Parent.ProfileService)
 
 type LiveSession = LiveSession.LiveSession
 
@@ -31,6 +35,7 @@ LiveRaceService.EVENTS_REMOTE = "LiveEvents" -- RemoteEvent: server -> driver, l
 LiveRaceService.SNAPSHOT_INTERVAL = 1 / 15 -- s between snapshot broadcasts
 LiveRaceService.START_COOLDOWN = 2 -- s between starts per player
 LiveRaceService.FINISHED_LINGER = 6 -- s a finished vehicle stays on track before it is removed
+LiveRaceService.MILEAGE_INTERVAL = 10 -- s between adding a saved engine's miles to the profile while driving
 
 type Driver = {
     Session: LiveSession,
@@ -39,6 +44,9 @@ type Driver = {
     LastSequence: number,
     FinishedAt: number?,
     Roster: any,
+    Record: EngineTypes.EngineRecord?, -- The saved engine being driven, if any
+    Recorded: EngineTypes.EngineUse?, -- The part of this session already added to Record
+    MileageTimer: number,
 }
 
 local drivers: { [Player]: Driver } = {}
@@ -72,25 +80,28 @@ local function BroadcastRoster()
     (remotes[LiveRaceService.ROSTER_REMOTE] :: RemoteEvent):FireAllClients(RosterTable())
 end
 
+-- Adds the miles and wear driven since the last time to the saved engine
+local function AddMileage(player: Player, driver: Driver)
+    local record = driver.Record
+    if not record then return end
+    local state = driver.Session.State
+    local use = EngineMileage.GetUse(state.Engine, state.Distance)
+    EngineMileage.AddUse(record, EngineMileage.Since(use, driver.Recorded))
+    driver.Recorded = use
+    ProfileService.MarkDirty(player)
+end
+
 local function Remove(player: Player)
-    if not drivers[player] then return end
+    local driver = drivers[player]
+    if not driver then return end
+    AddMileage(player, driver)
     drivers[player] = nil
     BroadcastRoster()
 end
 
 -- Rounded to what the view needs, so the broadcast stays small
 local function Compact(snapshot: LiveSession.LiveSnapshot): { number }
-    return {
-        math.floor(snapshot.Time * 1000 + 0.5) / 1000,
-        math.floor(snapshot.Distance * 100 + 0.5) / 100,
-        math.floor(snapshot.Speed * 100 + 0.5) / 100,
-        math.floor(snapshot.Rpm + 0.5),
-        snapshot.Gear,
-        math.floor(snapshot.Lane * 1000 + 0.5) / 1000,
-        if snapshot.Phase == "Countdown" then 0 elseif snapshot.Phase == "Running" then 1 else 2,
-        snapshot.Throttle,
-        snapshot.Brake,
-    }
+    return LiveSession.PackSnapshot(snapshot)
 end
 
 local function Result(driver: Driver): any
@@ -106,6 +117,8 @@ local function Result(driver: Driver): any
         TopSpeed = session.TopSpeed,
         TrapSpeed = session.TrapSpeed,
         SixtyFoot = session.SixtyFoot,
+        EngineOdometer = if driver.Record then driver.Record.Odometer else nil,
+        EngineStatus = if driver.Record then EngineMileage.GetStatus(driver.Record) else nil,
     }
 end
 
@@ -128,6 +141,7 @@ local function HandleEvents(player: Player, driver: Driver)
         end
         local payload: any = { Kind = event.Kind, Time = event.Time, Lap = event.Lap, Reason = event.Reason, PersonalBest = record }
         if event.Kind == "Finish" or event.Kind == "Fail" then
+            AddMileage(player, driver)
             payload.Result = Result(driver)
             driver.FinishedAt = os.clock()
         end
@@ -144,16 +158,30 @@ function LiveRaceService.Start(player: Player, raw: any): any
     if not request then return { Ok = false, Error = problem } end
     lastStart[player] = now
 
-    local ok, session, startProblem = pcall(LiveSession.New, request.Entrant, request.Settings)
+    -- Miles from a session this replaces go on that engine first
+    if drivers[player] then AddMileage(player, drivers[player]) end
+
+    -- A saved engine drives with its own parts and wear, and the miles go on its record
+    local entrant = request.Entrant
+    local record = nil
+    if request.EngineSlot then
+        local profile = ProfileService.Get(player)
+        if not profile then return { Ok = false, Error = "Your profile is still loading." } end
+        local saved, savedRecord, savedProblem = PlayerProfile.UseSavedEngine(profile, request.EngineSlot, entrant)
+        if not saved then return { Ok = false, Error = savedProblem } end
+        entrant = saved
+        record = savedRecord
+    end
+    local ok, session, startProblem = pcall(LiveSession.New, entrant, request.Settings)
     if not ok then
         warn(`LiveRaceService: start for {player.Name} failed: {session}`)
         return { Ok = false, Error = "The session failed to start on the server." }
     end
     if not session then return { Ok = false, Error = startProblem } end
 
-    local vehicle = request.Entrant.Vehicle
+    local vehicle = entrant.Vehicle
     local chassis = VehicleBuild.GetPart(vehicle.Parts.Chassis)
-    local kind = if chassis then (chassis :: any).Kind else "Car"
+    local kind = if chassis then (chassis :: any).Kind else "Motorcycle"
     local settings = request.Settings
     local trackKey = if settings.Mode == "TimeTrial" then settings.TrackId else settings.Mode
     drivers[player] = {
@@ -170,9 +198,21 @@ function LiveRaceService.Start(player: Player, raw: any): any
             Kind = kind,
             Started = now, -- A new start replaces the vehicle the others see
         },
+        Record = record,
+        Recorded = nil,
+        MileageTimer = 0,
     }
     BroadcastRoster()
-    return { Ok = true, Settings = settings, Countdown = LiveSession.COUNTDOWN, Board = drivers[player].Board }
+    -- The client predicts with the same engine and wear the server drives
+    return {
+        Ok = true,
+        Settings = settings,
+        Countdown = LiveSession.COUNTDOWN,
+        Board = drivers[player].Board,
+        Assembly = if record then entrant.Assembly else nil,
+        Condition = entrant.Condition,
+        EngineOdometer = if record then record.Odometer else nil,
+    }
 end
 
 function LiveRaceService.Stop(player: Player): any
@@ -206,6 +246,11 @@ local function OnHeartbeat(dt: number)
             continue
         end
         HandleEvents(player, driver)
+        driver.MileageTimer += dt
+        if driver.MileageTimer >= LiveRaceService.MILEAGE_INTERVAL then
+            driver.MileageTimer = 0
+            AddMileage(player, driver)
+        end
         if driver.FinishedAt and now - driver.FinishedAt > LiveRaceService.FINISHED_LINGER then
             Remove(player)
         end

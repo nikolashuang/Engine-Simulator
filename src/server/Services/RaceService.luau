@@ -17,6 +17,7 @@ local CircuitRace = require(Shared.Simulation.Race.CircuitRace)
 local TeamStandings = require(Shared.Simulation.Race.TeamStandings)
 local TrackConfig = require(Shared.Race.TrackConfig)
 local PlayerProfile = require(Shared.Simulation.Profile.PlayerProfile)
+local EngineMileage = require(Shared.Simulation.Engine.EngineMileage)
 local ProfileService = require(script.Parent.ProfileService)
 
 local RaceService = {}
@@ -102,6 +103,8 @@ local function RunChallenge(challenger: Player, accepter: Player, event: string)
     if not second then return { Ok = false, Error = secondProblem } end
 
     if racing then return { Ok = false, Error = "Another race is running; try again in a moment." } end
+    -- Taken before the race: the miles go to these engines even if a slot is changed meanwhile
+    local records = { PlayerProfile.GetActiveRecord(challengerProfile), PlayerProfile.GetActiveRecord(accepterProfile) }
     racing = true
     local ok, result, order = pcall(RunEvent, event, first, second)
     racing = false
@@ -117,6 +120,11 @@ local function RunChallenge(challenger: Player, accepter: Player, event: string)
     end
     PlayerProfile.RecordRace(challengerProfile, result.Winner == 1, Et(1))
     PlayerProfile.RecordRace(accepterProfile, result.Winner == 2, Et(2))
+    for index = 1, 2 do
+        local record = records[index]
+        local use = result.Lanes[index].EngineUse
+        if record and use then EngineMileage.AddUse(record, use) end
+    end
     ProfileService.MarkDirty(challenger)
     ProfileService.MarkDirty(accepter)
 

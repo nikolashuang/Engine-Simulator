@@ -150,8 +150,9 @@ function VehicleSimulator.Shift(vehicle: VehicleConfiguration, state: VehicleSta
     return true
 end
 
--- Throttle blip a downshift in progress needs to bring the engine up to the new gear's speed; nil when none
-function VehicleSimulator.GetRevMatchThrottle(vehicle: VehicleConfiguration, state: VehicleState, input: VehicleInput): number?
+-- Throttle blip a downshift in progress needs to bring the engine up to the new gear's speed; nil when none.
+-- wheelSpeed is the driven tyre's surface speed (m/s); defaults to road speed.
+function VehicleSimulator.GetRevMatchThrottle(vehicle: VehicleConfiguration, state: VehicleState, input: VehicleInput, wheelSpeed: number?): number?
     local drivetrain = vehicle.Drivetrain
     if not drivetrain.RevMatchDownshifts then return nil end
     if state.TargetGear <= 0 or state.TargetGear >= state.Gear then return nil end
@@ -159,7 +160,7 @@ function VehicleSimulator.GetRevMatchThrottle(vehicle: VehicleConfiguration, sta
     if state.Engine.RevLimiterActive then return nil end
     if state.ShiftElapsed >= drivetrain.RevMatchMaxTime then return nil end
 
-    local targetSpeed = state.Speed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, state.TargetGear)
+    local targetSpeed = (wheelSpeed or state.Speed) / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, state.TargetGear)
     local engineSpeed = state.Engine.AngularVelocity
     if engineSpeed >= targetSpeed * REV_MATCH_TOLERANCE then return nil end
 
@@ -213,6 +214,30 @@ function VehicleSimulator.GetAutomaticShiftDirection(vehicle: VehicleConfigurati
     end
 
     return 0
+end
+
+-- Advances a gear change in progress by one step. While shifting nothing is engaged: upshifts cut
+-- combustion (driver lift / quickshifter); rev-matched downshifts blip the throttle and hold the clutch
+-- out until the engine is up to speed. Returns shifting, rev-matched downshift, and the blip throttle (nil when none).
+function VehicleSimulator.StepShift(vehicle: VehicleConfiguration, state: VehicleState, input: VehicleInput, dt: number, wheelSpeed: number?): (boolean, boolean, number?)
+    local drivetrain = vehicle.Drivetrain
+    local shifting = state.ShiftTimer > 0
+    local downshifting = shifting and drivetrain.RevMatchDownshifts and state.TargetGear > 0 and state.TargetGear < state.Gear
+    local blipThrottle: number? = nil
+    if shifting then
+        state.ShiftElapsed += dt
+        blipThrottle = VehicleSimulator.GetRevMatchThrottle(vehicle, state, input, wheelSpeed)
+        state.ShiftTimer = math.max(state.ShiftTimer - dt, 0)
+        if state.ShiftTimer == 0 then
+            if blipThrottle then
+                state.ShiftTimer = dt -- Not up to speed yet: keep the clutch out one more step
+            else
+                state.Gear = state.TargetGear
+            end
+        end
+    end
+    state.RevMatching = blipThrottle ~= nil
+    return shifting, downshifting, blipThrottle
 end
 
 --FORCES--
@@ -352,24 +377,7 @@ function VehicleSimulator.Step(vehicle: VehicleConfiguration, engineConfig: Engi
     local drivetrain = vehicle.Drivetrain
     local engine = state.Engine
 
-    -- Gear change in progress: nothing is engaged. Upshifts cut combustion (driver lift / quickshifter);
-    -- rev-matched downshifts blip the throttle and hold the clutch out until the engine is up to speed.
-    local shifting = state.ShiftTimer > 0
-    local downshifting = shifting and drivetrain.RevMatchDownshifts and state.TargetGear > 0 and state.TargetGear < state.Gear
-    local blipThrottle: number? = nil
-    if shifting then
-        state.ShiftElapsed += dt
-        blipThrottle = VehicleSimulator.GetRevMatchThrottle(vehicle, state, input)
-        state.ShiftTimer = math.max(state.ShiftTimer - dt, 0)
-        if state.ShiftTimer == 0 then
-            if blipThrottle then
-                state.ShiftTimer = dt -- Not up to speed yet: keep the clutch out one more step
-            else
-                state.Gear = state.TargetGear
-            end
-        end
-    end
-    state.RevMatching = blipThrottle ~= nil
+    local shifting, downshifting, blipThrottle = VehicleSimulator.StepShift(vehicle, state, input, dt)
     local engagedGear = if shifting then 0 else state.Gear
 
     --ROAD--

@@ -89,6 +89,7 @@ export type VehicleConfiguration = {
     -- at slip ratio 1 (wheel locked, or spinning on a car that is not moving)
     TireSlipPeak: number,
     TireSlidingFactor: number,
+    TireLateralFriction: number?, -- Peak friction across the tyre when it differs from TireFriction (race slicks' lean allowance); used by the live bike dynamics only
     LiftAreaFront: number, -- m^2, lift coefficient x area on the front axle (negative = downforce)
     LiftAreaRear: number, -- m^2, on the rear axle
     Brakes: BrakeConfiguration,
@@ -101,6 +102,7 @@ export type RoadConditions = {
     Grade: number?, -- Rise over run, positive uphill
     HeadWind: number?, -- m/s of air against the direction of travel
     SurfaceFriction: number?, -- Multiplies tyre friction (1 = dry tarmac, about 0.7 wet)
+    SurfaceDrag: number?, -- Extra rolling resistance coefficient of soft ground (grass, gravel); bike dynamics only
     CornerRadius: number?, -- m of the path being followed; nil or 0 = straight
 }
 

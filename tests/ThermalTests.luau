@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineThermal = require("../src/shared/Simulation/Engine/EngineThermal")
 local EngineWear = require("../src/shared/Simulation/Engine/EngineWear")
@@ -12,6 +13,12 @@ local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
 local VehicleConfig = require("../src/shared/Vehicle/VehicleConfig")
 local VehicleSimulator = require("../src/shared/Simulation/Vehicle/VehicleSimulator")
 local DynoSession = require("../src/shared/Simulation/Dyno/DynoSession")
+
+-- Builds with the car family available too (tests/CarFixtures)
+local function Build(assembly: any, registry: any?): any
+    return EngineAssembly.Build(assembly, registry or CarFixtures.Registry)
+end
+
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 type EngineState = EngineTypes.EngineState
@@ -51,7 +58,7 @@ local function Hold(config: EngineConfiguration, state: EngineState, input: Engi
 end
 
 local function Built(preset: string, tune: { [string]: any }?): EngineConfiguration
-    local assembly = (AssemblyConfig.Presets :: any)[preset]
+    local assembly = ((CarFixtures.Presets :: any)[preset] or (AssemblyConfig.Presets :: any)[preset])
     if tune then
         local full = table.clone(EngineEcu.DEFAULT_TUNE) :: any
         for key, value in tune do
@@ -59,7 +66,7 @@ local function Built(preset: string, tune: { [string]: any }?): EngineConfigurat
         end
         assembly = EngineAssembly.WithTune(assembly, full)
     end
-    local result = EngineAssembly.Build(assembly)
+    local result = Build(assembly)
     assert(result.Config)
     return result.Config
 end
@@ -117,7 +124,7 @@ return function(test: TestRunner.TestContext)
 
     test.Case("the car holds temperature at top speed; holding full throttle standing still overheats", function()
         local config = Built("Stock")
-        local car = VehicleConfig.Hatchback
+        local car = CarFixtures.Hatchback
         local vehicle = VehicleSimulator.NewState(config)
         local vehicleInput = VehicleSimulator.NewInput()
         vehicle.Gear = 5
@@ -146,12 +153,12 @@ return function(test: TestRunner.TestContext)
 
     --WEAR--
 
-    test.Case("normal running inside the limits does not wear parts", function()
+    test.Case("normal running inside the limits wears parts only by service wear: far too little to see in a minute", function()
         local state, input = Running(reference, 3000)
         input.Throttle = 0.4
         Hold(reference, state, input, 3000, 60)
         local _, worst = EngineWear.GetWorstPart(state.Condition)
-        ExpectEqual(worst, 1)
+        ExpectTrue(worst < 1 and worst > 0.9999, `worst {worst}`)
     end)
 
     test.Case("wear rates: knock hits pistons, over-rev hits the valvetrain, heat hits the gasket and bearings", function()
@@ -211,7 +218,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("the dyno reports the heat the cooling system must remove at peak power", function()
-        local assembly = AssemblyConfig.Presets.Stock
+        local assembly = AssemblyConfig.Presets.Bike
         local session = DynoSession.New()
         local response = DynoSession.Run(session, { Name = "x", Parts = table.clone(assembly.Parts), Settings = table.clone(assembly.Settings) }, 0)
         assert(response.Run)

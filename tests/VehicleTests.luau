@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
 local VehicleTypes = require("../src/shared/Simulation/Vehicle/VehicleTypes")
@@ -8,6 +9,12 @@ local VehicleSimulator = require("../src/shared/Simulation/Vehicle/VehicleSimula
 local VehicleConfig = require("../src/shared/Vehicle/VehicleConfig")
 local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
 local Units = require("../src/shared/Utilities/Units")
+
+-- Builds with the car family available too (tests/CarFixtures)
+local function Build(assembly: any, registry: any?): any
+    return EngineAssembly.Build(assembly, registry or CarFixtures.Registry)
+end
+
 
 local ExpectNear = TestRunner.ExpectNear
 local ExpectTrue = TestRunner.ExpectTrue
@@ -17,11 +24,11 @@ local ExpectError = TestRunner.ExpectError
 local DT = VehicleSimulator.FIXED_DT
 local GRAVITY = 9.80665
 
-local car = VehicleConfig.Hatchback
+local car = CarFixtures.Hatchback
 local bike = VehicleConfig.Supersport
 
 local function Engine(key: string): EngineTypes.EngineConfiguration
-    local result = EngineAssembly.Build((AssemblyConfig.Presets :: any)[key])
+    local result = Build(((CarFixtures.Presets :: any)[key] or (AssemblyConfig.Presets :: any)[key]))
     assert(result.Config, `{key} did not build`)
     return result.Config
 end
@@ -63,7 +70,7 @@ return function(test: TestRunner.TestContext)
     --BIKE ENGINE--
 
     test.Case("supersport 600 assembles from bike parts", function()
-        local result = EngineAssembly.Build(AssemblyConfig.Presets.Bike)
+        local result = Build(AssemblyConfig.Presets.Bike)
         ExpectEqual(result.Outcome, "Compatible")
         local derived = result.Derived :: EngineTypes.AssemblyDerived
         -- pi/4 * 66^2 * 43.8 * 4 = 599.4 cc
@@ -74,7 +81,7 @@ return function(test: TestRunner.TestContext)
 
     test.Case("bike parts do not fit car parts", function()
         local mixed = EngineAssembly.ReplacePart(AssemblyConfig.Presets.Bike, "CylinderHead", "HEAD_I4_16V_STD")
-        ExpectTrue(EngineAssembly.HasIssue(EngineAssembly.Build(mixed), "HEAD_DOES_NOT_FIT_BLOCK"))
+        ExpectTrue(EngineAssembly.HasIssue(Build(mixed), "HEAD_DOES_NOT_FIT_BLOCK"))
     end)
 
     test.Case("shorter runners tune the intake to a higher RPM", function()

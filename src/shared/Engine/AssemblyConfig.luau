@@ -47,87 +47,6 @@ AssemblyConfig.BaseModels = table.freeze({
 })
 
 AssemblyConfig.Presets = table.freeze({
-    Stock = {
-        Name = "Stock 2.0",
-        Parts = {
-            Block = "BLK_I4_IRON_86",
-            Crankshaft = "CRK_86_CAST",
-            Pistons = "PST_86_CAST",
-            ConnectingRods = "ROD_145_STEEL",
-            CylinderHead = "HEAD_I4_16V_STD",
-            Camshaft = "CAM_STREET_220",
-            Intake = "INT_STOCK",
-            Exhaust = "EXH_STOCK",
-            Flywheel = "FLY_STOCK",
-        },
-        Settings = { IdleRpm = 800, RevLimitRpm = 7200 },
-    } :: EngineAssembly,
-
-    Street = {
-        Name = "Street 2.0",
-        Parts = {
-            Block = "BLK_I4_IRON_86",
-            Crankshaft = "CRK_86_CAST",
-            Pistons = "PST_86_CAST",
-            ConnectingRods = "ROD_145_STEEL",
-            CylinderHead = "HEAD_I4_16V_STD",
-            Camshaft = "CAM_SPORT_236",
-            Intake = "INT_SPORT",
-            Exhaust = "EXH_SPORT",
-            Flywheel = "FLY_STOCK",
-        },
-        Settings = { IdleRpm = 850, RevLimitRpm = 7200 }, -- Cast pistons are rated to 21 m/s (7325 RPM)
-    } :: EngineAssembly,
-
-    Track = {
-        Name = "Track 2.0",
-        Parts = {
-            Block = "BLK_I4_IRON_86",
-            Crankshaft = "CRK_86_FORGED",
-            Pistons = "PST_86_FORGED_HC",
-            ConnectingRods = "ROD_145_FORGED_H",
-            CylinderHead = "HEAD_I4_16V_PORTED",
-            Camshaft = "CAM_RACE_252",
-            Intake = "INT_SPORT",
-            Exhaust = "EXH_STRAIGHT",
-            Flywheel = "FLY_LIGHT",
-        },
-        Settings = { IdleRpm = 1100, RevLimitRpm = 8500 },
-    } :: EngineAssembly,
-
-    Turbo = {
-        Name = "Turbo 2.0",
-        Parts = {
-            Block = "BLK_I4_IRON_86",
-            Crankshaft = "CRK_86_FORGED",
-            Pistons = "PST_86_FORGED_LC",
-            ConnectingRods = "ROD_145_FORGED_H",
-            CylinderHead = "HEAD_I4_16V_STD",
-            Camshaft = "CAM_STREET_220",
-            Intake = "INT_STOCK",
-            Exhaust = "EXH_SPORT",
-            Flywheel = "FLY_STOCK",
-            Turbo = "TURBO_SMALL",
-        },
-        Settings = { IdleRpm = 800, RevLimitRpm = 7000 },
-    } :: EngineAssembly,
-
-    Stroker = {
-        Name = "Stroker 2.2",
-        Parts = {
-            Block = "BLK_I4_IRON_86",
-            Crankshaft = "CRK_92_FORGED",
-            Pistons = "PST_865_FORGED_STROKER",
-            ConnectingRods = "ROD_145_FORGED_H",
-            CylinderHead = "HEAD_I4_16V_PORTED",
-            Camshaft = "CAM_SPORT_236",
-            Intake = "INT_SPORT",
-            Exhaust = "EXH_SPORT",
-            Flywheel = "FLY_STOCK",
-        },
-        Settings = { IdleRpm = 850, RevLimitRpm = 7600 },
-    } :: EngineAssembly,
-
     Bike = {
         Name = "Supersport 600",
         Parts = {
@@ -192,8 +111,89 @@ AssemblyConfig.Presets = table.freeze({
         },
         Settings = { IdleRpm = 1300, RevLimitRpm = 14500 },
     } :: EngineAssembly,
+
+    -- Smaller bikes: these fit the 600's frame, except the V-twin, which needs the Hyper Sport frame
+    Single = {
+        Name = "Single 690",
+        Parts = {
+            Block = "BLK_S1_690_SM",
+            Crankshaft = "CRK_80_S1",
+            Pistons = "PST_105_FORGED_S1",
+            ConnectingRods = "ROD_140_S1",
+            CylinderHead = "HEAD_S1_690_SM",
+            Camshaft = "CAM_S1_230",
+            Intake = "INT_S1_TB",
+            Exhaust = "EXH_S1",
+            Flywheel = "FLY_S1_ROTOR",
+        },
+        Settings = { IdleRpm = 1600, RevLimitRpm = 9000 },
+    } :: EngineAssembly,
+
+    ParallelTwin = {
+        Name = "Parallel Twin 700",
+        Parts = {
+            Block = "BLK_P2_700_PT",
+            Crankshaft = "CRK_686_P2",
+            Pistons = "PST_80_FORGED_P2",
+            ConnectingRods = "ROD_118_P2",
+            CylinderHead = "HEAD_P2_700_PT",
+            Camshaft = "CAM_P2_235",
+            Intake = "INT_P2_TB",
+            Exhaust = "EXH_P2_21",
+            Flywheel = "FLY_P2_ROTOR",
+        },
+        Settings = { IdleRpm = 1300, RevLimitRpm = 9500 },
+    } :: EngineAssembly,
+
+    VTwin = {
+        Name = "V-Twin 1000",
+        Parts = {
+            Block = "BLK_V2_1000_VT",
+            Crankshaft = "CRK_66_V2",
+            Pistons = "PST_98_FORGED_V2",
+            ConnectingRods = "ROD_124_V2",
+            CylinderHead = "HEAD_V2_1000_VT",
+            Camshaft = "CAM_V2_235",
+            Intake = "INT_V2_TB",
+            Exhaust = "EXH_V2_21",
+            Flywheel = "FLY_V2_ROTOR",
+        },
+        Settings = { IdleRpm = 1400, RevLimitRpm = 10800 },
+    } :: EngineAssembly,
+
+    CP3 = {
+        Name = "CP3 890",
+        Parts = {
+            Block = "BLK_I3_890_CP",
+            Crankshaft = "CRK_621_CP3",
+            Pistons = "PST_78_FORGED_CP3",
+            ConnectingRods = "ROD_104_CP3",
+            CylinderHead = "HEAD_I3_890_CP",
+            Camshaft = "CAM_CP3_235",
+            Intake = "INT_CP3_TB",
+            Exhaust = "EXH_CP3_31",
+            Flywheel = "FLY_CP3_ROTOR",
+        },
+        Settings = { IdleRpm = 1250, RevLimitRpm = 10500 },
+    } :: EngineAssembly,
+
+    Triple = {
+        Name = "Triple 765",
+        Parts = {
+            Block = "BLK_I3_765_TR",
+            Crankshaft = "CRK_534_I3",
+            Pistons = "PST_78_FORGED_I3",
+            ConnectingRods = "ROD_100_I3",
+            CylinderHead = "HEAD_I3_765_TR",
+            Camshaft = "CAM_I3_248",
+            Intake = "INT_I3_ITB",
+            Exhaust = "EXH_I3_31",
+            Flywheel = "FLY_I3_ROTOR",
+        },
+        Settings = { IdleRpm = 1300, RevLimitRpm = 12750 },
+    } :: EngineAssembly,
 })
 
-AssemblyConfig.PRESET_ORDER = table.freeze({ "Stock", "Street", "Track", "Stroker", "Turbo", "Bike", "LiterI4", "LiterCP4", "LiterV4" })
+AssemblyConfig.PRESET_ORDER = table.freeze({ "Single", "ParallelTwin", "CP3", "Triple", "Bike", "VTwin", "LiterI4", "LiterCP4", "LiterV4" })
 
 return AssemblyConfig

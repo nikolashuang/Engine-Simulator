@@ -34,7 +34,7 @@ local CATEGORY_TITLES = { Chassis = "Chassis", Tyres = "Tyres", Suspension = "Su
 local GarageController = {}
 
 local gui: ScreenGui? = nil
-local assembly: VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local assembly: VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
 local changeListener: ((VehicleAssembly) -> ())? = nil
 local rowLabels: { [string]: TextLabel } = {}
 local outcomeLabel: TextLabel? = nil
@@ -44,7 +44,7 @@ local presetLabel: TextLabel? = nil
 
 local function KindOf(vehicle: VehicleAssembly): string
     local chassis = VehicleBuild.GetPart(vehicle.Parts.Chassis)
-    return if chassis then (chassis :: any).Kind else "Car"
+    return if chassis then (chassis :: any).Kind else "Motorcycle"
 end
 
 local function PartName(id: string): string

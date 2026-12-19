@@ -41,7 +41,7 @@ local GRAPH_SIZE = Vector2.new(220, 200)
 local LANE_COLORS = { Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 120, 90) }
 local RPM_COLORS = { Color3.fromRGB(150, 205, 255), Color3.fromRGB(255, 185, 160) }
 local EVENT_NAMES = { Circuit = "Circuit race", Endurance = "Endurance", Roll = "Roll race", TopSpeed = "Top speed run" }
-local OPPONENTS = { { "Stock", "Hatchback" }, { "Turbo", "Coupe" }, { "Bike", "Supersport" }, { "LiterCP4", "Superbike" }, { "Turbo", "Hatchback" } }
+local OPPONENTS = { { "Bike", "Supersport" }, { "LiterI4", "Superbike" }, { "LiterCP4", "Superbike" }, { "LiterV4", "Superbike" } }
 local ROLL_SPEEDS = { 40, 60, 80, 100 } -- mph
 local REPLAY_SPEED = 4 -- x real time for circuit replays
 local KMH = 3.6
@@ -59,8 +59,8 @@ local laps: { [string]: number } = { Circuit = 3, Endurance = 10 }
 local rollIndex = 2
 local opponentIndex = 2
 
-local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Stock
-local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Bike
+local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
 local benchTune: EngineTypes.EcuTune? = nil
 
 local rowLabels: { [string]: TextLabel } = {}
@@ -373,7 +373,7 @@ end
 
 -- Called by the bench when its build, vehicle or tune changes
 function MotorsportController.SetBench(assembly: EngineTypes.EngineAssembly?, vehicle: VehiclePartTypes.VehicleAssembly, tune: EngineTypes.EcuTune?)
-    benchAssembly = assembly or AssemblyConfig.Presets.Stock
+    benchAssembly = assembly or AssemblyConfig.Presets.Bike
     benchVehicle = vehicle
     benchTune = tune
     if gui then RenderSetup() end

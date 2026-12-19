@@ -23,6 +23,7 @@ local RaceDriver = require("./RaceDriver")
 local DragRace = require("./DragRace")
 local TrackConfig = require("../../Race/TrackConfig")
 local EngineTypes = require("../Engine/EngineTypes")
+local EngineMileage = require("../Engine/EngineMileage")
 local VehicleSimulator = require("../Vehicle/VehicleSimulator")
 
 type Entrant = RaceTypes.Entrant
@@ -54,6 +55,7 @@ export type CircuitLane = {
     RanWide: number, -- Times the vehicle went past its grip in a corner
     Shifts: number,
     Telemetry: { CircuitSample },
+    EngineUse: EngineTypes.EngineUse?, -- Miles and wear this run put on the engine (nil if it never started)
 }
 
 export type CircuitSettings = {
@@ -96,7 +98,7 @@ local function Dnf(entrant: Entrant, vehicleName: string, outcome: EngineTypes.A
     return {
         Name = entrant.Name,
         VehicleName = vehicleName,
-        VehicleKind = "Car",
+        VehicleKind = "Motorcycle",
         Outcome = outcome,
         Finished = false,
         DidNotFinish = reason,
@@ -241,6 +243,7 @@ function CircuitRace.RunLane(entrant: Entrant, track: TrackTypes.Track, settings
         FuelUsed = state.Engine.FuelUsed - startFuel,
         MaxCoolantTemperature = maxCoolant,
         MinCondition = WorstCondition(state.Engine.Condition),
+        EngineUse = EngineMileage.GetUse(state.Engine, state.Distance),
         RanWide = ranWide,
         Shifts = shifts,
         Telemetry = telemetry,

@@ -20,8 +20,9 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(count, #ComponentConfig, "registered parts")
     end)
 
-    test.Case("every category has at least one part", function()
+    test.Case("every required category has at least one part", function()
         for _, category in ComponentRegistry.CATEGORIES do
+            if ComponentRegistry.OPTIONAL_CATEGORIES[category] then continue end -- No motorcycle has a turbo yet
             ExpectTrue(#ComponentRegistry.GetCategory(registry, category) > 0, `no {category} parts`)
         end
     end)
@@ -47,7 +48,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("definitions and indexes are frozen", function()
-        local block = ComponentRegistry.Get(registry, "BLK_I4_IRON_86") :: any
+        local block = ComponentRegistry.Get(registry, "BLK_I4_600_SS") :: any
         ExpectTrue(block ~= nil)
         ExpectError(function()
             block.DeckHeight = 1
@@ -59,8 +60,8 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("typed getters reject parts from another category", function()
-        ExpectTrue(ComponentRegistry.GetBlock(registry, "BLK_I4_IRON_86") ~= nil)
-        ExpectTrue(ComponentRegistry.GetBlock(registry, "CRK_86_CAST") == nil)
+        ExpectTrue(ComponentRegistry.GetBlock(registry, "BLK_I4_600_SS") ~= nil)
+        ExpectTrue(ComponentRegistry.GetBlock(registry, "CRK_438_SS") == nil)
         ExpectTrue(ComponentRegistry.GetCamshaft(registry, "MISSING") == nil)
     end)
 

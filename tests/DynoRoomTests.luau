@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
 local EngineDyno = require("../src/shared/Simulation/Engine/EngineDyno")
@@ -10,12 +11,18 @@ local DynoRequest = require("../src/shared/Simulation/Dyno/DynoRequest")
 local DynoReport = require("../src/shared/Simulation/Dyno/DynoReport")
 local DynoSession = require("../src/shared/Simulation/Dyno/DynoSession")
 
+-- Builds with the car family available too (tests/CarFixtures)
+local function Build(assembly: any, registry: any?): any
+    return EngineAssembly.Build(assembly, registry or CarFixtures.Registry)
+end
+
+
 local ExpectNear = TestRunner.ExpectNear
 local ExpectTrue = TestRunner.ExpectTrue
 local ExpectEqual = TestRunner.ExpectEqual
 
 local function Request(preset: string): any
-    local assembly = (AssemblyConfig.Presets :: any)[preset] :: EngineTypes.EngineAssembly
+    local assembly = ((CarFixtures.Presets :: any)[preset] or (AssemblyConfig.Presets :: any)[preset]) :: EngineTypes.EngineAssembly
     return {
         Name = assembly.Name,
         Parts = table.clone(assembly.Parts),
@@ -35,7 +42,7 @@ return function(test: TestRunner.TestContext)
     --REQUESTS--
 
     test.Case("a preset build is a valid request and extra fields are dropped", function()
-        local raw = Request("Track")
+        local raw = Request("LiterCP4")
         raw.PeakPower = 1e9
         raw.Parts.Nitrous = "NOS_HUGE" -- Not a slot (Turbo became a real optional slot in Phase 7)
         local request = DynoRequest.Sanitize(raw)
@@ -53,19 +60,19 @@ return function(test: TestRunner.TestContext)
             {},
             { Parts = {}, Settings = {} },
         }
-        local missingSlot = Request("Stock")
+        local missingSlot = Request("Bike")
         missingSlot.Parts.Flywheel = nil
         table.insert(cases, missingSlot)
-        local numberId = Request("Stock")
+        local numberId = Request("Bike")
         numberId.Parts.Block = 5
         table.insert(cases, numberId)
-        local notANumber = Request("Stock")
+        local notANumber = Request("Bike")
         notANumber.Settings.IdleRpm = 0 / 0
         table.insert(cases, notANumber)
-        local hugeLimit = Request("Stock")
+        local hugeLimit = Request("Bike")
         hugeLimit.Settings.RevLimitRpm = math.huge
         table.insert(cases, hugeLimit)
-        local limitBelowIdle = Request("Stock")
+        local limitBelowIdle = Request("Bike")
         limitBelowIdle.Settings.IdleRpm = 2000
         limitBelowIdle.Settings.RevLimitRpm = 1800
         table.insert(cases, limitBelowIdle)
@@ -78,7 +85,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("long names are cut and empty names get the default", function()
-        local raw = Request("Stock")
+        local raw = Request("Bike")
         raw.Name = string.rep("x", 200)
         local request = DynoRequest.Sanitize(raw) :: DynoTypes.DynoRequest
         ExpectEqual(#request.Name, DynoRequest.MAX_NAME_LENGTH)
@@ -130,10 +137,10 @@ return function(test: TestRunner.TestContext)
 
     test.Case("a session run matches the dyno sweep of the same build", function()
         local session = DynoSession.New()
-        local response = DynoSession.Run(session, Request("Stock"), 0)
+        local response = DynoSession.Run(session, Request("Bike"), 0)
         ExpectTrue(response.Ok)
         local run = response.Run :: DynoTypes.DynoRun
-        local direct = EngineDyno.RunSweep(EngineAssembly.Build(AssemblyConfig.Presets.Stock).Config :: EngineTypes.EngineConfiguration)
+        local direct = EngineDyno.RunSweep(Build(AssemblyConfig.Presets.Bike).Config :: EngineTypes.EngineConfiguration)
         ExpectTrue(run.HasCurve)
         ExpectEqual(#run.Points, #direct.Rows)
         ExpectNear(run.PeakPower, direct.PeakPower, 1e-9)
@@ -148,8 +155,8 @@ return function(test: TestRunner.TestContext)
 
     test.Case("runs are rate limited, numbered and the history is capped", function()
         local session = DynoSession.New()
-        ExpectTrue(DynoSession.Run(session, Request("Stock"), 0).Ok)
-        local tooSoon = DynoSession.Run(session, Request("Stock"), 0.5)
+        ExpectTrue(DynoSession.Run(session, Request("Bike"), 0).Ok)
+        local tooSoon = DynoSession.Run(session, Request("Bike"), 0.5)
         ExpectTrue(not tooSoon.Ok and tooSoon.Error ~= nil)
 
         local time = 0
@@ -163,8 +170,8 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("a build that cannot be assembled still reports why, with no curve", function()
-        local raw = Request("Stock")
-        raw.Parts.Pistons = "PST_66_FORGED_SS" -- Bike pistons in a car block
+        local raw = Request("Bike")
+        raw.Parts.Crankshaft = "CRK_536_FLAT" -- A liter crank in the 600 crankcase
         local response = DynoSession.Run(DynoSession.New(), raw, 0)
         ExpectTrue(response.Ok)
         local run = response.Run :: DynoTypes.DynoRun
@@ -176,8 +183,8 @@ return function(test: TestRunner.TestContext)
 
     test.Case("comparing runs gives B minus A at the same rpm", function()
         local session = DynoSession.New()
-        local stock = DynoSession.Run(session, Request("Stock"), 0).Run :: DynoTypes.DynoRun
-        local track = DynoSession.Run(session, Request("Track"), 2).Run :: DynoTypes.DynoRun
+        local stock = DynoSession.Run(session, Request("Bike"), 0).Run :: DynoTypes.DynoRun
+        local track = DynoSession.Run(session, Request("LiterCP4"), 2).Run :: DynoTypes.DynoRun
 
         local same = DynoReport.Compare(stock, stock)
         ExpectNear(same.PeakPowerDelta, 0)

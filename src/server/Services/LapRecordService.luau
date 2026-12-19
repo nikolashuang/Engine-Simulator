@@ -9,7 +9,7 @@ local Players = game:GetService("Players")
 
 local LapRecordService = {}
 
-LapRecordService.STORE_NAME = "LiveRecords_v1"
+LapRecordService.STORE_NAME = "LiveRecords_v2" -- v2: the motorcycle dynamics (2026-12-19); v1 times were the 1D model
 LapRecordService.BOARD_SIZE = 10
 LapRecordService.CACHE_TIME = 30 -- s a leaderboard read is reused
 
@@ -38,7 +38,7 @@ local names: { [number]: string } = {}
 local stores: { [string]: OrderedDataStore } = {}
 local storeBroken = false
 
--- Board key: track (or mode) and vehicle kind, e.g. "CLUB_CIRCUIT_TimeTrial_Car"
+-- Board key: track (or mode) and vehicle kind, e.g. "CLUB_CIRCUIT_TimeTrial_Motorcycle"
 function LapRecordService.GetBoard(trackId: string, mode: string, kind: string): string
     return `{trackId}_{mode}_{kind}`
 end

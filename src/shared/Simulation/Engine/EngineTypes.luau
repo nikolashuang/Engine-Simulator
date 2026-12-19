@@ -10,7 +10,7 @@ export type Curve = Interpolation.Curve
 
 export type EngineLayout = "Inline" | "V" -- Grows with "Flat", ... later
 
--- Flatplane: every crank pin in one plane (0/180 deg). Crossplane: pins 90 deg apart.
+-- Flatplane: every crank pin in one plane (0/180 deg). Crossplane: pins out of one plane (90 deg on a four or 270 twin, 120 deg on a triple).
 export type CrankArrangement = "Flatplane" | "Crossplane"
 
 -- One cylinder's place in the engine, from the block (axis, offset) and the crank (pin)
@@ -143,7 +143,7 @@ export type ThermalModel = {
     OperatingTemperature: number, -- K, where a warmed-up engine starts
 }
 
--- How fast parts lose condition (1 = new, 0 = failed) when abused. All (estimate).
+-- How fast parts lose condition (1 = new, 0 = failed) when abused and in normal running. All (estimate).
 export type WearModel = {
     KnockRate: number, -- Pistons: per s per deg^1.5 of knock intensity
     OverRevRate: number, -- Camshaft (valve float) and rods: per s per (rpm / mechanical max - 1)^2
@@ -153,6 +153,8 @@ export type WearModel = {
     OverheatRate: number, -- CylinderHead: per s per K above OverheatTemperature
     OilLimitTemperature: number, -- K, oil above this damages the bearings
     OilRate: number, -- Crankshaft: per s per K above OilLimitTemperature
+    ServiceLife: number, -- Crank turns at the reference duty until the most worn part needs a rebuild
+    ReferenceMep: number, -- Pa, indicated MEP of the reference duty (a hard pull)
 }
 
 export type WearPart = "Pistons" | "ConnectingRods" | "Crankshaft" | "CylinderHead" | "Camshaft"
@@ -164,6 +166,28 @@ export type EngineCondition = {
     Crankshaft: number,
     CylinderHead: number,
     Camshaft: number,
+}
+
+-- What one stint of running did to an engine: added to its record afterwards
+export type EngineUse = {
+    Distance: number, -- m the vehicle covered
+    Revolutions: number, -- Crank turns
+    RunTime: number, -- s with the crank turning
+    Condition: EngineCondition, -- At the end
+    Failure: WearPart?,
+}
+
+export type RebuildKind = "TopEnd" | "Full"
+
+-- The life of one built engine: mileage, condition and rebuilds. Saved with the engine.
+export type EngineRecord = {
+    Odometer: number, -- m driven with this engine
+    Revolutions: number, -- Crank turns
+    RunTime: number, -- s with the crank turning
+    Condition: EngineCondition,
+    Failure: WearPart?,
+    Rebuilds: number,
+    RebuiltAt: number, -- m on the odometer at the last rebuild (0 = never)
 }
 
 export type FrictionModel = {
@@ -341,6 +365,8 @@ export type EngineState = {
     HeatRejected: number, -- W, radiator + block, last step
     Condition: EngineCondition,
     Failure: WearPart?, -- The part that broke; the engine will not run until reset
+    Revolutions: number, -- Crank turns since NewState
+    RunTime: number, -- s with the crank turning since NewState
 
     TurboSpeed: number, -- rad/s
     BoostPressure: number, -- Pa absolute before the throttle (ambient without a turbo)
@@ -372,6 +398,7 @@ export type DynoSettings = {
     AmbientPressure: number,
     IntakeTemperature: number,
     Lambda: number?, -- Overrides the ECU's lambda map when set
+    Condition: EngineCondition?, -- Worn parts of a used engine; nil = new
 }
 
 export type DynoWarning = {

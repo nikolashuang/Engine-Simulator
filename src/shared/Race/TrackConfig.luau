@@ -7,7 +7,8 @@
 
         x:  s1 + r1 - r2 - s3 - r3 + r4 = 0         y:  r1 + s2 + r2 - r3 - s4 - r4 = 0
 
-    Lengths and radii are design choices, not copies of real venues. Ids are permanent.
+    Lengths and radii are design choices, not copies of real venues. Ids are permanent. Road widths
+    match the road models (TrackPlacement.RoadWidth).
 ]]
 
 local TrackTypes = require("../Simulation/Race/TrackTypes")
@@ -67,6 +68,7 @@ TrackConfig.Tracks = table.freeze({
         Name = "Club circuit",
         Kind = "Circuit",
         DefaultLaps = 3,
+        Width = 12,
         Segments = Join(
             Straight(CLUB.s1), Corner(CLUB.r1, QUARTER, 1),
             Straight(CLUB.s2), Corner(CLUB.r2, QUARTER, 1),
@@ -80,6 +82,7 @@ TrackConfig.Tracks = table.freeze({
         Name = "Road course",
         Kind = "Circuit",
         DefaultLaps = 3,
+        Width = 14,
         Segments = Join(
             Straight(400), Chicane(ROAD_CHICANE_RADIUS, ROAD_CHICANE_ANGLE),
             Straight(ROAD.s1 - 400 - ChicaneAdvance(ROAD_CHICANE_RADIUS, ROAD_CHICANE_ANGLE)), Corner(ROAD.r1, QUARTER, 1),
@@ -93,6 +96,7 @@ TrackConfig.Tracks = table.freeze({
         Name = "Speed oval",
         Kind = "Circuit",
         DefaultLaps = 5,
+        Width = 16,
         Segments = Join(Straight(800), Corner(150, math.pi, 1), Straight(800), Corner(150, math.pi, 1)),
     },
     TOP_SPEED_STRAIGHT = {
@@ -100,6 +104,7 @@ TrackConfig.Tracks = table.freeze({
         Name = "Top speed straight (8 km)",
         Kind = "Straight",
         DefaultLaps = 1,
+        Width = 16,
         Segments = { Straight(8000) },
     },
 } :: { [string]: TrackTypes.TrackDefinition })

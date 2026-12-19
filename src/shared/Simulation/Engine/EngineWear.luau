@@ -15,6 +15,19 @@ limits does not wear parts in the time scale of a session (service wear waits fo
     hot coolant   -> CylinderHead (gasket)
     hot oil       -> Crankshaft (bearings)
 
+Normal running wears every part a little per crank turn, more under load and at high rpm, and
+more with cold oil (service wear). WearModel.ServiceLife is how many turns at the reference duty
+(80% of the recommended max rpm, ReferenceMep) take the most worn part down to REBUILD_DUE:
+
+    rings         -> Pistons         (0.1 + 0.9 load) * speed       gas pressure behind the rings, film
+    valve seats   -> CylinderHead    (0.2 + 0.8 load) * speed       combustion heat, seating impacts
+    valvetrain    -> Camshaft        speed^2                        spring and inertia loads
+    main bearings -> Crankshaft      0.5 load + 0.5 speed^2         gas and inertia loads
+    rod fatigue   -> ConnectingRods  speed^4                        inertia load cycles
+
+load = indicated MEP / ReferenceMep, speed = rpm / (0.8 * recommended max). SERVICE_PACE speeds
+all of it up for gameplay. Run long enough, service wear alone ends in a failure.
+
 Worn parts cost power (ring seal, valve seating, gasket) or add friction (bearings). A failed
 piston, head or valvetrain stops combustion; a failed rod or crank seizes the engine.
 
@@ -31,6 +44,20 @@ local EngineWear = {}
 EngineWear.PARTS = { "Pistons", "ConnectingRods", "Crankshaft", "CylinderHead", "Camshaft" } :: { WearPart }
 EngineWear.SEIZING_PARTS = { ConnectingRods = true, Crankshaft = true } :: { [string]: boolean }
 EngineWear.SEIZED_TORQUE = 2000 -- N*m holding a seized crank (estimate: far above any drivetrain torque)
+
+EngineWear.REBUILD_DUE = 0.8 -- Worst part condition where a rebuild is due (estimate: about 12% of peak power lost by then)
+EngineWear.SERVICE_PACE = 1 -- (calibration) Gameplay speed-up of service wear; 1 = real race-engine life (Nikolas, 2026-12-19)
+EngineWear.REFERENCE_SPEED = 0.8 -- Share of the recommended max rpm at the reference duty
+EngineWear.COLD_OIL_WEAR = 2 -- Extra service wear with oil at ambient: thick oil, rich mixture washing the bores (estimate)
+
+-- Service wear of each part at the reference duty, relative to the part that wears out first (estimate)
+EngineWear.SERVICE_SHARE = {
+    Pistons = 1,
+    CylinderHead = 0.6,
+    Camshaft = 0.7,
+    Crankshaft = 0.8,
+    ConnectingRods = 0.3,
+} :: { [string]: number }
 
 EngineWear.FAILURE_NAMES = {
     Pistons = "Holed piston",
@@ -107,12 +134,42 @@ function EngineWear.GetRates(config: EngineConfiguration, rpm: number, pistonSpe
     }
 end
 
--- Applies wear for dt and returns the first part that failed in this step, if any
-function EngineWear.Step(condition: EngineCondition, rates: { [string]: number }, dt: number): WearPart?
+-- Condition lost per second for each part from normal running. coldness = 0 with oil warm, 1 at ambient.
+function EngineWear.GetServiceRates(config: EngineConfiguration, rpm: number, indicatedMep: number, coldness: number): { [string]: number }
+    local wear = config.Wear
+    if rpm <= 0 or wear.ServiceLife <= 0 then
+        return { Pistons = 0, ConnectingRods = 0, Crankshaft = 0, CylinderHead = 0, Camshaft = 0 }
+    end
+
+    local speed = rpm / (EngineWear.REFERENCE_SPEED * config.Limits.RecommendedMaxRpm)
+    local load = math.max(indicatedMep, 0) / wear.ReferenceMep
+    local cold = 1 + EngineWear.COLD_OIL_WEAR * math.clamp(coldness, 0, 1)
+    local perTurn = (1 - EngineWear.REBUILD_DUE) / wear.ServiceLife * EngineWear.SERVICE_PACE * cold
+    local turns = rpm / 60
+    local share = EngineWear.SERVICE_SHARE
+    local speedSquared = speed * speed
+
+    return {
+        Pistons = turns * perTurn * share.Pistons * (0.1 + 0.9 * load) * speed,
+        CylinderHead = turns * perTurn * share.CylinderHead * (0.2 + 0.8 * load) * speed,
+        Camshaft = turns * perTurn * share.Camshaft * speedSquared,
+        Crankshaft = turns * perTurn * share.Crankshaft * (0.5 * load + 0.5 * speedSquared),
+        ConnectingRods = turns * perTurn * share.ConnectingRods * speedSquared * speedSquared,
+    }
+end
+
+function EngineWear.NeedsRebuild(condition: EngineCondition): boolean
+    local _, worst = EngineWear.GetWorstPart(condition)
+    return worst < EngineWear.REBUILD_DUE
+end
+
+-- Applies abuse (rates) and service wear for dt and returns the first part that failed in this step, if any
+function EngineWear.Step(condition: EngineCondition, rates: { [string]: number }, dt: number, serviceRates: { [string]: number }?): WearPart?
     local failed: WearPart? = nil
     for _, part in EngineWear.PARTS do
         local before = (condition :: any)[part]
-        local after = math.max(before - rates[part] * dt, 0)
+        local rate = rates[part] + (if serviceRates then serviceRates[part] else 0)
+        local after = math.max(before - rate * dt, 0)
         ;(condition :: any)[part] = after
         if after <= 0 and before > 0 and not failed then failed = part end
     end

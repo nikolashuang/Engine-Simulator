@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local Inventory = require("../src/shared/Simulation/Profile/Inventory")
 local PlayerProfile = require("../src/shared/Simulation/Profile/PlayerProfile")
 local ProfileRequest = require("../src/shared/Simulation/Profile/ProfileRequest")
@@ -24,6 +25,16 @@ local function SavedVehicle(preset: string): any
     return { Name = preset, Vehicle = { Parts = table.clone(vehicle.Parts), GearsetId = vehicle.GearsetId, FinalDriveId = vehicle.FinalDriveId } }
 end
 
+-- Saved before the game went motorcycle only: the 2.0 car engine and the hatchback
+local function OldCarEngine(): any
+    local assembly = CarFixtures.Presets.Stock
+    return { Name = "Old car", Assembly = { Parts = table.clone(assembly.Parts), Settings = table.clone(assembly.Settings) } }
+end
+
+local function OldCarVehicle(): any
+    return { Name = "Old hatch", Vehicle = { Parts = { Chassis = "CHASSIS_HATCH_FWD", Tyres = "TYRE_CAR_STREET", Suspension = "SUSP_CAR_STOCK", Aero = "AERO_CAR_NONE" }, GearsetId = "CAR_STOCK_6", FinalDriveId = "FD_4_10" } }
+end
+
 -- Round trip through a plain table, as DataStore would
 local function Stored(profile: any): any
     return PlayerProfile.Serialize(profile)
@@ -31,7 +42,7 @@ end
 
 local function FakeResult(winner: number?): RaceTypes.RaceResult
     local function Lane(name: string, et: number): any
-        return { Name = name, VehicleName = "V", VehicleKind = "Car", Outcome = "Compatible", Finished = true, Slip = { QuarterMile = et }, PeakSpeed = 40, WheelspinTime = 0, ClutchTemperature = 300, Shifts = 3, Telemetry = {} }
+        return { Name = name, VehicleName = "V", VehicleKind = "Motorcycle", Outcome = "Compatible", Finished = true, Slip = { QuarterMile = et }, PeakSpeed = 40, WheelspinTime = 0, ClutchTemperature = 300, Shifts = 3, Telemetry = {} }
     end
     return { Distance = 402.336, Lanes = { Lane("A", 15), Lane("B", 16) }, Winner = winner, Margin = 1 }
 end
@@ -47,12 +58,12 @@ return function(test: TestRunner.TestContext)
         end
 
         local starter = Inventory.Starter(false)
-        ExpectEqual(#Inventory.Missing(starter, AssemblyConfig.Presets.Stock, VehicleAssemblyConfig.Presets.Hatchback), 0)
         ExpectEqual(#Inventory.Missing(starter, AssemblyConfig.Presets.Bike, VehicleAssemblyConfig.Presets.Supersport), 0)
-        ExpectTrue(#Inventory.Missing(starter, AssemblyConfig.Presets.Turbo, nil) > 0, "turbo kit is not a starter part")
-        ExpectTrue(#Inventory.Missing(starter, nil, VehicleAssemblyConfig.Presets.Coupe) > 0, "coupe is not a starter part")
+        ExpectTrue(#Inventory.Missing(starter, AssemblyConfig.Presets.LiterCP4, nil) > 0, "liter engine is not a starter")
+        ExpectTrue(#Inventory.Missing(starter, nil, VehicleAssemblyConfig.Presets.Superbike) > 0, "hyper sport frame is not a starter")
         ExpectTrue(not Inventory.Grant(starter, "NOT_A_PART"))
-        ExpectTrue(Inventory.Grant(starter, "TURBO_SMALL"))
+        ExpectTrue(not Inventory.Grant(starter, "TURBO_SMALL"), "car parts are gone")
+        ExpectTrue(Inventory.Grant(starter, AssemblyConfig.Presets.LiterCP4.Parts.Crankshaft))
     end)
 
     test.Case("a new player gets an empty, valid profile", function()
@@ -65,25 +76,25 @@ return function(test: TestRunner.TestContext)
 
     test.Case("saved builds survive a storage round trip", function()
         local profile = PlayerProfile.New(true)
-        ExpectTrue((PlayerProfile.SaveEngine(profile, nil, SavedEngine("Turbo"))))
-        ExpectTrue((PlayerProfile.SaveVehicle(profile, nil, SavedVehicle("Coupe"))))
+        ExpectTrue((PlayerProfile.SaveEngine(profile, nil, SavedEngine("LiterCP4"))))
+        ExpectTrue((PlayerProfile.SaveVehicle(profile, nil, SavedVehicle("Superbike"))))
         ExpectTrue((PlayerProfile.SetActive(profile, { Engine = 1, Vehicle = 1, LaunchRpm = 4000 })))
 
         local loaded, problems = PlayerProfile.Load(Stored(profile), true)
         ExpectEqual(#problems, 0)
         local copy = loaded :: any
-        ExpectEqual(copy.Engines[1].Assembly.Parts.Turbo, AssemblyConfig.Presets.Turbo.Parts.Turbo)
+        ExpectEqual(copy.Engines[1].Assembly.Parts.Crankshaft, AssemblyConfig.Presets.LiterCP4.Parts.Crankshaft)
         ExpectEqual(copy.Engines[1].Assembly.Tune.FuelGrade, "PREMIUM_91") -- missing tune = stock tune
-        ExpectEqual(copy.Vehicles[1].Vehicle.Parts.Chassis, "CHASSIS_COUPE_RWD")
+        ExpectEqual(copy.Vehicles[1].Vehicle.Parts.Chassis, "CHASSIS_SUPERBIKE")
         ExpectEqual(copy.Active.LaunchRpm, 4000)
     end)
 
     test.Case("bad stored data is dropped and reported, never trusted", function()
         local raw = {
             Version = 1,
-            Inventory = { TURBO_SMALL = true, HACKED_PART = true, [5] = true },
-            Engines = { SavedEngine("Stock"), { Name = "broken", Assembly = { Parts = {} } }, "junk" },
-            Vehicles = { { Name = "bad", Vehicle = { Parts = { Chassis = 7 } } } },
+            Inventory = { CRK_536_CROSS = true, TURBO_SMALL = true, HACKED_PART = true, [5] = true },
+            Engines = { SavedEngine("Bike"), OldCarEngine(), { Name = "broken", Assembly = { Parts = {} } }, "junk" },
+            Vehicles = { { Name = "bad", Vehicle = { Parts = { Chassis = 7 } } }, OldCarVehicle() },
             Active = { Engine = 9, Vehicle = 1, LaunchRpm = 1e9 },
             Record = { Races = -4, Wins = 10, BestQuarterMile = 0 / 0 },
         }
@@ -97,9 +108,10 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(p.Record.Races, 0)
         ExpectEqual(p.Record.Wins, 0)
         ExpectEqual(p.Record.BestQuarterMile, nil)
-        ExpectTrue(Inventory.Owns(p.Inventory, "TURBO_SMALL"))
+        ExpectTrue(Inventory.Owns(p.Inventory, "CRK_536_CROSS"))
+        ExpectTrue(not Inventory.Owns(p.Inventory, "TURBO_SMALL"), "car parts are dropped")
         ExpectTrue(not Inventory.Owns(p.Inventory, "HACKED_PART"))
-        ExpectTrue(#problems >= 4, `{#problems} problems`)
+        ExpectTrue(#problems >= 6, `{#problems} problems`)
 
         local fallback = PlayerProfile.Load("not a table", true)
         ExpectTrue(fallback ~= nil)
@@ -113,23 +125,23 @@ return function(test: TestRunner.TestContext)
 
     test.Case("saving needs owned parts and a free or existing slot", function()
         local profile = PlayerProfile.New(false)
-        local ok, problem = PlayerProfile.SaveEngine(profile, nil, SavedEngine("Turbo"))
+        local ok, problem = PlayerProfile.SaveEngine(profile, nil, SavedEngine("LiterCP4"))
         ExpectTrue(not ok)
-        ExpectTrue(string.find(problem :: string, "TURBO_SMALL", 1, true) ~= nil, problem)
+        ExpectTrue(string.find(problem :: string, AssemblyConfig.Presets.LiterCP4.Parts.Crankshaft, 1, true) ~= nil, problem)
 
         for _ = 1, PlayerProfile.MAX_ENGINES do
-            ExpectTrue((PlayerProfile.SaveEngine(profile, nil, SavedEngine("Stock"))))
+            ExpectTrue((PlayerProfile.SaveEngine(profile, nil, SavedEngine("Bike"))))
         end
-        ExpectTrue(not PlayerProfile.SaveEngine(profile, nil, SavedEngine("Stock")), "slots full")
+        ExpectTrue(not PlayerProfile.SaveEngine(profile, nil, SavedEngine("Bike")), "slots full")
         ExpectTrue((PlayerProfile.SaveEngine(profile, 3, SavedEngine("Bike"))), "overwrite")
         ExpectEqual(profile.Engines[3].Name, "Bike")
-        ExpectTrue(not PlayerProfile.SaveEngine(profile, 99, SavedEngine("Stock")))
-        ExpectTrue(not PlayerProfile.SaveEngine(profile, 1.5, SavedEngine("Stock")))
+        ExpectTrue(not PlayerProfile.SaveEngine(profile, 99, SavedEngine("Bike")))
+        ExpectTrue(not PlayerProfile.SaveEngine(profile, 1.5, SavedEngine("Bike")))
     end)
 
     test.Case("deleting a slot keeps the active choice on the same build", function()
         local profile = PlayerProfile.New(true)
-        for _, preset in { "Stock", "Turbo", "Bike" } do
+        for _, preset in { "LiterI4", "LiterCP4", "Bike" } do
             PlayerProfile.SaveEngine(profile, nil, SavedEngine(preset))
         end
         PlayerProfile.SetActive(profile, { Engine = 3 })
@@ -179,12 +191,12 @@ return function(test: TestRunner.TestContext)
         local tooSoon = ProfileRequest.Handle(session, profile, { Action = "Get" }, 0.1)
         ExpectTrue(not tooSoon.Response.Ok)
 
-        local saved = ProfileRequest.Handle(session, profile, { Action = "SaveEngine", Engine = SavedEngine("Stock") }, 1)
+        local saved = ProfileRequest.Handle(session, profile, { Action = "SaveEngine", Engine = SavedEngine("Bike") }, 1)
         ExpectTrue(saved.Response.Ok)
         ExpectTrue(saved.Changed)
         local returned = saved.Response.Profile :: any
         returned.Engines[1].Name = "client edit"
-        ExpectEqual(profile.Engines[1].Name, "Stock", "response is a copy")
+        ExpectEqual(profile.Engines[1].Name, "Bike", "response is a copy")
 
         for index, raw in { 42, {}, { Action = "Explode" }, { Action = "DeleteVehicle", Slot = 1 } } do
             local refused = ProfileRequest.Handle(session, profile, raw, 2 + index)

@@ -37,58 +37,6 @@ local BIKE_CLUTCH_LITER = {
 local VehiclePartConfig: { VehiclePartDefinition } = {
     --CHASSIS--
     {
-        Id = "CHASSIS_HATCH_FWD",
-        Name = "Hatchback, front-wheel drive",
-        Category = "Chassis",
-        Kind = "Car",
-        Mass = 900, -- kg (estimate)
-        MassRearFraction = 0.45,
-        Wheelbase = 2.6,
-        CgHeight = 0.55,
-        DrivenAxle = "Front",
-        EngineMounts = { "I4_86" },
-        MaxEngineMass = 200,
-        AncillaryMass = 45, -- kg (estimate)
-        EngineRearFraction = -0.04, -- Transverse engine slightly ahead of the front axle
-        DriverMass = 75,
-        DriverRearFraction = 0.45,
-        DragArea = 0.67, -- m^2, Cd 0.32 x 2.1 m^2
-        LiftAreaFront = 0.06,
-        LiftAreaRear = 0.04,
-        WheelRadius = 0.31,
-        WheelInertia = 2.4,
-        RadiatorConductance = 2200,
-        Brakes = { MaxForce = 16000, FrontFraction = 0.70, Abs = true },
-        DrivetrainEfficiency = 0.90,
-        Clutch = CAR_CLUTCH,
-    },
-    {
-        Id = "CHASSIS_COUPE_RWD",
-        Name = "Coupe, rear-wheel drive",
-        Category = "Chassis",
-        Kind = "Car",
-        Mass = 880, -- kg (estimate)
-        MassRearFraction = 0.55,
-        Wheelbase = 2.5,
-        CgHeight = 0.50,
-        DrivenAxle = "Rear",
-        EngineMounts = { "I4_86" },
-        MaxEngineMass = 220,
-        AncillaryMass = 45,
-        EngineRearFraction = 0.08, -- Longitudinal engine just behind the front axle
-        DriverMass = 75,
-        DriverRearFraction = 0.55,
-        DragArea = 0.62, -- m^2, Cd 0.31 x 2.0 m^2
-        LiftAreaFront = 0.05,
-        LiftAreaRear = 0.06,
-        WheelRadius = 0.32,
-        WheelInertia = 2.6,
-        RadiatorConductance = 2400,
-        Brakes = { MaxForce = 17000, FrontFraction = 0.65, Abs = true },
-        DrivetrainEfficiency = 0.88, -- Longer driveline with a separate differential (estimate)
-        Clutch = CAR_CLUTCH_SPORT,
-    },
-    {
         Id = "CHASSIS_SUPERSPORT",
         Name = "Supersport frame",
         Category = "Chassis",
@@ -98,7 +46,7 @@ local VehiclePartConfig: { VehiclePartDefinition } = {
         Wheelbase = 1.38,
         CgHeight = 0.62,
         DrivenAxle = "Rear",
-        EngineMounts = { "I4_66" },
+        EngineMounts = { "I4_66", "S1_105", "P2_80", "I3_78CP", "I3_78" },
         MaxEngineMass = 70,
         AncillaryMass = 12,
         EngineRearFraction = 0.40,
@@ -124,7 +72,7 @@ local VehiclePartConfig: { VehiclePartDefinition } = {
         Wheelbase = 1.42,
         CgHeight = 0.64,
         DrivenAxle = "Rear",
-        EngineMounts = { "I4_77", "V4_81" },
+        EngineMounts = { "I4_77", "V4_81", "V2_98" },
         MaxEngineMass = 80,
         AncillaryMass = 14,
         EngineRearFraction = 0.42,
@@ -142,25 +90,16 @@ local VehiclePartConfig: { VehiclePartDefinition } = {
     },
 
     --TYRES--
-    { Id = "TYRE_CAR_ECO", Name = "Low-rolling-resistance tyres", Category = "Tyres", Kind = "Car", Friction = 0.9, SlipPeak = 0.09, SlidingFactor = 0.75, RollingResistance = 0.009, Mass = 36, Inertia = 1.4 },
-    { Id = "TYRE_CAR_STREET", Name = "Street tyres", Category = "Tyres", Kind = "Car", Friction = 1.0, SlipPeak = 0.10, SlidingFactor = 0.75, RollingResistance = 0.012, Mass = 40, Inertia = 1.6 },
-    { Id = "TYRE_CAR_SPORT", Name = "Sport tyres", Category = "Tyres", Kind = "Car", Friction = 1.1, SlipPeak = 0.11, SlidingFactor = 0.75, RollingResistance = 0.013, Mass = 44, Inertia = 1.8 },
-    { Id = "TYRE_CAR_DRAG", Name = "Drag radials", Category = "Tyres", Kind = "Car", Friction = 1.35, SlipPeak = 0.14, SlidingFactor = 0.80, RollingResistance = 0.016, Mass = 48, Inertia = 2.0 },
     { Id = "TYRE_BIKE_STREET", Name = "Sport-touring tyres", Category = "Tyres", Kind = "Motorcycle", Friction = 1.05, SlipPeak = 0.11, SlidingFactor = 0.75, RollingResistance = 0.012, Mass = 11, Inertia = 0.35 },
     { Id = "TYRE_BIKE_SPORT", Name = "Hypersport tyres", Category = "Tyres", Kind = "Motorcycle", Friction = 1.15, SlipPeak = 0.12, SlidingFactor = 0.75, RollingResistance = 0.013, Mass = 11, Inertia = 0.36 },
-    { Id = "TYRE_BIKE_SLICK", Name = "Race slicks", Category = "Tyres", Kind = "Motorcycle", Friction = 1.3, SlipPeak = 0.13, SlidingFactor = 0.78, RollingResistance = 0.015, Mass = 10, Inertia = 0.33 },
+    { Id = "TYRE_BIKE_SLICK", Name = "Race slicks", Category = "Tyres", Kind = "Motorcycle", Friction = 1.3, SlipPeak = 0.13, SlidingFactor = 0.78, LateralFriction = 2.3, -- game allowance (Nikolas, 2026-12-19): enough cornering grip for 70 deg of lean
+      RollingResistance = 0.015, Mass = 10, Inertia = 0.33 },
 
     --SUSPENSION--
-    { Id = "SUSP_CAR_STOCK", Name = "Standard suspension", Category = "Suspension", Kind = "Car", CgHeightChange = 0, Mass = 60 },
-    { Id = "SUSP_CAR_LOWERED", Name = "Lowered coilovers (-30 mm)", Category = "Suspension", Kind = "Car", CgHeightChange = -0.03, Mass = 58 },
-    { Id = "SUSP_CAR_DRAG", Name = "Drag suspension (+20 mm, soft rear)", Category = "Suspension", Kind = "Car", CgHeightChange = 0.02, Mass = 55 },
     { Id = "SUSP_BIKE_STOCK", Name = "Standard forks and shock", Category = "Suspension", Kind = "Motorcycle", CgHeightChange = 0, Mass = 14 },
     { Id = "SUSP_BIKE_LOWERED", Name = "Lowering link (-25 mm)", Category = "Suspension", Kind = "Motorcycle", CgHeightChange = -0.025, Mass = 14 },
 
     --AERO--
-    { Id = "AERO_CAR_NONE", Name = "No aero parts", Category = "Aero", Kind = "Car", DragAreaChange = 0, LiftFrontChange = 0, LiftRearChange = 0, Mass = 0 },
-    { Id = "AERO_CAR_LIP", Name = "Front lip and roof spoiler", Category = "Aero", Kind = "Car", DragAreaChange = -0.01, LiftFrontChange = -0.06, LiftRearChange = -0.05, Mass = 4 },
-    { Id = "AERO_CAR_WING", Name = "Rear wing", Category = "Aero", Kind = "Car", DragAreaChange = 0.06, LiftFrontChange = 0.01, LiftRearChange = -0.30, Mass = 9 },
     { Id = "AERO_BIKE_NONE", Name = "No aero parts", Category = "Aero", Kind = "Motorcycle", DragAreaChange = 0, LiftFrontChange = 0, LiftRearChange = 0, Mass = 0 },
     { Id = "AERO_BIKE_WINGLETS", Name = "Fairing winglets", Category = "Aero", Kind = "Motorcycle", DragAreaChange = 0.015, LiftFrontChange = -0.05, LiftRearChange = 0, Mass = 1 },
 }

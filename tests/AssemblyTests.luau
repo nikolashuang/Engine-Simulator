@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
 local EngineGeometry = require("../src/shared/Simulation/Engine/EngineGeometry")
@@ -14,6 +15,12 @@ local ComponentRegistry = require("../src/shared/Components/ComponentRegistry")
 local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
 local ReferenceEngineConfig = require("../src/shared/Engine/ReferenceEngineConfig")
 
+-- Builds with the car family available too (tests/CarFixtures)
+local function Build(assembly: any, registry: any?): any
+    return EngineAssembly.Build(assembly, registry or CarFixtures.Registry)
+end
+
+
 local ExpectNear = TestRunner.ExpectNear
 local ExpectTrue = TestRunner.ExpectTrue
 local ExpectEqual = TestRunner.ExpectEqual
@@ -21,7 +28,7 @@ local ExpectEqual = TestRunner.ExpectEqual
 type EngineAssembly = EngineTypes.EngineAssembly
 type AssemblyResult = EngineTypes.AssemblyResult
 
-local Presets = AssemblyConfig.Presets
+local Presets = setmetatable(table.clone(CarFixtures.Presets) :: any, { __index = AssemblyConfig.Presets })
 local stock = Presets.Stock
 local CC = 1e-6
 
@@ -42,7 +49,10 @@ end
 -- Catalogue plus test-only parts derived from real ones
 local function RegistryWith(id: string, baseId: string, changes: { [string]: any }): ComponentRegistry.Registry
     local definitions = table.clone(ComponentConfig)
-    local part = table.clone(ComponentRegistry.Get(ComponentRegistry.Default, baseId) :: any)
+    for _, definition in CarFixtures.Parts do
+        table.insert(definitions, definition)
+    end
+    local part = table.clone(ComponentRegistry.Get(CarFixtures.Registry, baseId) :: any)
     part.Id = id
     for key, value in changes do
         part[key] = value
@@ -52,7 +62,7 @@ local function RegistryWith(id: string, baseId: string, changes: { [string]: any
 end
 
 local function Config(assembly: EngineAssembly): EngineTypes.EngineConfiguration
-    local result = EngineAssembly.Build(assembly)
+    local result = Build(assembly)
     assert(result.Config, `{assembly.Name} did not build: {result.Outcome}`)
     return result.Config
 end
@@ -85,7 +95,7 @@ return function(test: TestRunner.TestContext)
 
     test.Case("every preset assembles with no problems", function()
         for _, key in AssemblyConfig.PRESET_ORDER do
-            local result = EngineAssembly.Build(Presets[key])
+            local result = Build(Presets[key])
             ExpectEqual(result.Outcome, "Compatible", `{key} outcome`)
             local config = result.Config :: EngineTypes.EngineConfiguration
             ExpectTrue(EngineValidation.Validate(config).IsValid, `{key} config invalid`)
@@ -100,7 +110,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("stock parts reproduce the reference geometry", function()
-        local result = EngineAssembly.Build(stock)
+        local result = Build(stock)
         local derived = result.Derived :: EngineTypes.AssemblyDerived
         local reference = ReferenceEngineConfig.Inline4_2000
         ExpectNear(derived.Displacement, EngineGeometry.GetDisplacement(reference))
@@ -114,7 +124,7 @@ return function(test: TestRunner.TestContext)
         local area = math.pi / 4 * 0.086 ^ 2
         local clearance = 45.6 * CC + area * 0.0012 - 5 * CC
         local swept = area * 0.086
-        local derived = EngineAssembly.Build(Presets.Track).Derived :: EngineTypes.AssemblyDerived
+        local derived = Build(Presets.Track).Derived :: EngineTypes.AssemblyDerived
         ExpectNear(derived.ClearanceVolume, clearance, 1e-9)
         ExpectNear(derived.CompressionRatio, (swept + clearance) / clearance, 1e-9)
         ExpectTrue(derived.CompressionRatio > 11.4 and derived.CompressionRatio < 11.6)
@@ -132,49 +142,49 @@ return function(test: TestRunner.TestContext)
     test.Case("missing and unknown parts", function()
         local missing = Swap(stock, "Camshaft", "CAM_STREET_220");
         (missing.Parts :: any).Camshaft = nil
-        ExpectIssue(EngineAssembly.Build(missing), "MISSING_PART", "CannotAssemble")
-        ExpectIssue(EngineAssembly.Build(Swap(stock, "Camshaft", "CRK_86_CAST")), "UNKNOWN_PART", "CannotAssemble")
+        ExpectIssue(Build(missing), "MISSING_PART", "CannotAssemble")
+        ExpectIssue(Build(Swap(stock, "Camshaft", "CRK_86_CAST")), "UNKNOWN_PART", "CannotAssemble")
     end)
 
     test.Case("head from another engine family does not bolt on", function()
         local registry = RegistryWith("HEAD_TEST_V6", "HEAD_I4_16V_STD", { Interface = "V6_93" })
-        ExpectIssue(EngineAssembly.Build(Swap(stock, "CylinderHead", "HEAD_TEST_V6"), registry), "HEAD_DOES_NOT_FIT_BLOCK", "CannotAssemble")
+        ExpectIssue(Build(Swap(stock, "CylinderHead", "HEAD_TEST_V6"), registry), "HEAD_DOES_NOT_FIT_BLOCK", "CannotAssemble")
     end)
 
     test.Case("overbore pistons do not fit the thin-liner block", function()
         local build = Swap(Swap(stock, "Block", "BLK_I4_ALU_86"), "Pistons", "PST_87_CAST")
-        ExpectIssue(EngineAssembly.Build(build), "BORE_OUTSIDE_BLOCK_RANGE", "CannotAssemble")
+        ExpectIssue(Build(build), "BORE_OUTSIDE_BLOCK_RANGE", "CannotAssemble")
         -- The same pistons fit the iron block
-        ExpectEqual(EngineAssembly.Build(Swap(stock, "Pistons", "PST_87_CAST")).Outcome ~= "CannotAssemble", true)
+        ExpectEqual(Build(Swap(stock, "Pistons", "PST_87_CAST")).Outcome ~= "CannotAssemble", true)
     end)
 
     test.Case("big valves need a big enough bore", function()
         local registry = RegistryWith("PST_TEST_855", "PST_86_CAST", { Bore = 0.0855 })
         local fits = Swap(Swap(stock, "Pistons", "PST_TEST_855"), "CylinderHead", "HEAD_I4_16V_PORTED")
-        ExpectTrue(EngineAssembly.Build(fits, registry).Outcome ~= "CannotAssemble")
+        ExpectTrue(Build(fits, registry).Outcome ~= "CannotAssemble")
         local tooSmall = RegistryWith("PST_TEST_85", "PST_86_CAST", { Bore = 0.085 })
-        local result = EngineAssembly.Build(Swap(Swap(stock, "Pistons", "PST_TEST_85"), "CylinderHead", "HEAD_I4_16V_PORTED"), tooSmall)
+        local result = Build(Swap(Swap(stock, "Pistons", "PST_TEST_85"), "CylinderHead", "HEAD_I4_16V_PORTED"), tooSmall)
         ExpectTrue(EngineAssembly.HasIssue(result, "VALVES_HIT_CYLINDER_WALL"))
     end)
 
     test.Case("stroker crank does not clear the aluminium block", function()
         local build = Swap(Presets.Stroker, "Block", "BLK_I4_ALU_86")
-        ExpectIssue(EngineAssembly.Build(build), "STROKE_TOO_LONG_FOR_BLOCK", "CannotAssemble")
+        ExpectIssue(Build(build), "STROKE_TOO_LONG_FOR_BLOCK", "CannotAssemble")
     end)
 
     test.Case("rod must match crank journal and piston pin", function()
         local registry = RegistryWith("ROD_TEST_BIG_END", "ROD_145_STEEL", { BigEndDiameter = 0.048 })
-        ExpectIssue(EngineAssembly.Build(Swap(stock, "ConnectingRods", "ROD_TEST_BIG_END"), registry), "ROD_DOES_NOT_FIT_CRANK", "CannotAssemble")
+        ExpectIssue(Build(Swap(stock, "ConnectingRods", "ROD_TEST_BIG_END"), registry), "ROD_DOES_NOT_FIT_CRANK", "CannotAssemble")
         local pinRegistry = RegistryWith("ROD_TEST_PIN", "ROD_145_STEEL", { SmallEndDiameter = 0.022 })
-        ExpectIssue(EngineAssembly.Build(Swap(stock, "ConnectingRods", "ROD_TEST_PIN"), pinRegistry), "ROD_DOES_NOT_FIT_PISTON", "CannotAssemble")
+        ExpectIssue(Build(Swap(stock, "ConnectingRods", "ROD_TEST_PIN"), pinRegistry), "ROD_DOES_NOT_FIT_PISTON", "CannotAssemble")
     end)
 
     test.Case("race cam lift hits cast pistons", function()
-        ExpectIssue(EngineAssembly.Build(Swap(stock, "Camshaft", "CAM_RACE_252")), "VALVE_HITS_PISTON", "CannotAssemble")
+        ExpectIssue(Build(Swap(stock, "Camshaft", "CAM_RACE_252")), "VALVE_HITS_PISTON", "CannotAssemble")
     end)
 
     test.Case("stroker crank with standard pistons pushes them into the head", function()
-        local result = EngineAssembly.Build(Swap(stock, "Crankshaft", "CRK_92_FORGED"))
+        local result = Build(Swap(stock, "Crankshaft", "CRK_92_FORGED"))
         ExpectIssue(result, "PISTON_HITS_HEAD", "CannotAssemble")
         local derived = result.Derived :: EngineTypes.AssemblyDerived
         -- 0.2205 - (0.046 + 0.145 + 0.032) = -2.5 mm, plus 0.7 mm gasket
@@ -184,7 +194,7 @@ return function(test: TestRunner.TestContext)
     --UNRELIABLE--
 
     test.Case("rev limit past the weakest part names that part", function()
-        local result = EngineAssembly.Build(EngineAssembly.WithSettings(stock, 800, 8000))
+        local result = Build(EngineAssembly.WithSettings(stock, 800, 8000))
         ExpectIssue(result, "REV_LIMIT_ABOVE_PART_RATING", "Unreliable")
         local derived = result.Derived :: EngineTypes.AssemblyDerived
         ExpectEqual(derived.MechanicalLimitedBy, "Cast crank, 86 mm stroke")
@@ -195,13 +205,13 @@ return function(test: TestRunner.TestContext)
         -- m = 0.38 + 0.55 / 3, r = 0.043, F = m r w^2 (1 + r / L) = 22000 N
         local mass = 0.38 + 0.55 / 3
         local omega = math.sqrt(22000 / (mass * 0.043 * (1 + 0.043 / 0.145)))
-        local derived = EngineAssembly.Build(stock).Derived :: EngineTypes.AssemblyDerived
+        local derived = Build(stock).Derived :: EngineTypes.AssemblyDerived
         ExpectNear(derived.RodLoadLimitRpm, omega * 30 / math.pi, 1e-9)
         ExpectTrue(derived.RodLoadLimitRpm > 7900 and derived.RodLoadLimitRpm < 8100)
     end)
 
     test.Case("piston speed past the piston rating is unreliable", function()
-        local result = EngineAssembly.Build(EngineAssembly.WithSettings(stock, 800, 7500))
+        local result = Build(EngineAssembly.WithSettings(stock, 800, 7500))
         ExpectIssue(result, "PISTON_SPEED_AT_REV_LIMIT", "Unreliable")
     end)
 
@@ -209,12 +219,12 @@ return function(test: TestRunner.TestContext)
 
     test.Case("race cam below its power band", function()
         local build = EngineAssembly.WithSettings(Presets.Track, 1100, 7000)
-        ExpectIssue(EngineAssembly.Build(build), "CAM_PEAK_ABOVE_REV_LIMIT", "PoorPerformance")
+        ExpectIssue(Build(build), "CAM_PEAK_ABOVE_REV_LIMIT", "PoorPerformance")
     end)
 
     test.Case("8-valve head chokes at a high rev limit", function()
         local build = Swap(stock, "CylinderHead", "HEAD_I4_8V")
-        ExpectIssue(EngineAssembly.Build(build), "HEAD_FLOW_LIMITED", "PoorPerformance")
+        ExpectIssue(Build(build), "HEAD_FLOW_LIMITED", "PoorPerformance")
     end)
 
     test.Case("worst outcome wins", function()
@@ -252,8 +262,8 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("stroker adds displacement, low-end torque and piston speed", function()
-        local stroker = EngineAssembly.Build(Presets.Stroker)
-        local baseline = EngineAssembly.Build(Swap(Swap(Swap(Presets.Stroker, "Crankshaft", "CRK_86_FORGED"), "Pistons", "PST_86_FORGED_HC"), "Camshaft", "CAM_SPORT_236"))
+        local stroker = Build(Presets.Stroker)
+        local baseline = Build(Swap(Swap(Swap(Presets.Stroker, "Crankshaft", "CRK_86_FORGED"), "Pistons", "PST_86_FORGED_HC"), "Camshaft", "CAM_SPORT_236"))
         local strokerDerived = stroker.Derived :: EngineTypes.AssemblyDerived
         local baselineDerived = baseline.Derived :: EngineTypes.AssemblyDerived
         ExpectTrue(strokerDerived.Displacement > 1.08 * baselineDerived.Displacement)

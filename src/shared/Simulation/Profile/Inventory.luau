@@ -21,8 +21,8 @@ export type Inventory = { [string]: boolean }
 local Inventory = {}
 
 Inventory.SANDBOX = true -- (game design) every part unlocked until the economy is designed
-Inventory.STARTER_ENGINES = { "Stock", "Bike" }
-Inventory.STARTER_VEHICLES = { "Hatchback", "Supersport" }
+Inventory.STARTER_ENGINES = { "Bike" }
+Inventory.STARTER_VEHICLES = { "Supersport" }
 
 -- Every part id in both catalogues (read-only)
 local KNOWN: { [string]: boolean } = {}

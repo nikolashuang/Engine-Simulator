@@ -53,7 +53,7 @@ function TopSpeed.Run(entrant: Entrant): TopSpeedResult
     local result: TopSpeedResult = {
         Name = entrant.Name,
         VehicleName = vehicleName,
-        VehicleKind = "Car",
+        VehicleKind = "Motorcycle",
         Outcome = outcome,
         Finished = false,
         DidNotFinish = problem,

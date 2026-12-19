@@ -1,13 +1,14 @@
 --!strict
 
--- Live driving on the client (L panel). The player picks a mode (circuit time trial, drag pass,
--- top speed run), a track, laps and a gearbox, then drives with the keyboard or a gamepad. The
--- server runs the session and owns every time; this controller sends controls, predicts the
--- vehicle with the same LiveSession so it responds at once, eases towards the server's snapshots,
--- and draws everyone driving as 3D vehicles built from their parts.
+-- Live riding on the client (L panel). The player picks a mode (circuit time trial, drag pass,
+-- top speed run), a track, laps and a gearbox, then rides with the keyboard or a gamepad. The
+-- server runs the session and owns every time; this controller sends controls, predicts the bike
+-- with the same LiveSession so it responds at once, nudges the prediction toward the server's
+-- snapshots (compared at the moment the server had then), and draws everyone riding as 3D bikes
+-- built from their parts, leaning, pitching on their suspension and lifting wheels.
 --
--- Keys while driving: W/S throttle and brake, Shift clutch, E/Q gear up and down, A/D move across
--- the track, X leave. Gamepad: RT/LT, RB/LB, X clutch, left stick.
+-- Keys while riding: W/S throttle and brake, A/D lean left and right (the longer it is held, the
+-- further), Shift clutch, E/Q gear up and down, X leave. Gamepad: RT/LT, left stick, RB/LB, X clutch.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -34,6 +35,7 @@ local Widgets = require(script.Parent.Parent.UI.Widgets)
 local RaceHud = require(script.Parent.Parent.UI.RaceHud)
 local TrackPlacement = require(script.Parent.Parent.Vehicles.TrackPlacement)
 local VehicleModelBuilder = require(script.Parent.Parent.Vehicles.VehicleModelBuilder)
+local BikePose = require(script.Parent.Parent.Vehicles.BikePose)
 
 type Entrant = RaceTypes.Entrant
 type LiveSession = LiveSession.LiveSession
@@ -48,14 +50,17 @@ local MODE_NAMES = { TimeTrial = "Circuit time trial", Drag = "Drag pass (1/4 mi
 local TRANSMISSIONS = { "Automatic", "Sequential", "Manual" }
 local CONTROLS_INTERVAL = 1 / 30 -- s between controls packets
 local PEDAL_RATE = 6 -- Pedal travel per s for keyboard keys
+local STEER_RATE = 2.5 -- Lean asked for per s while A or D is held (share of full lean)
+local STEER_RETURN_RATE = 5 -- ...and how fast it comes back when let go
 local CORRECTION_RATE = 0.25 -- Share of the prediction error removed per server snapshot
-local SNAP_DISTANCE = 15 -- m of error past which the prediction jumps to the server
+local SNAP_DISTANCE = 8 -- m of error past which the prediction jumps to the server
 local HISTORY_TIME = 2 -- s of predicted states kept for comparing with snapshots
 local OTHER_SMOOTHING = 10 -- 1/s, how fast other vehicles ease to their extrapolated position
 local CAMERA_BACK = 7 -- m behind the vehicle
 local CAMERA_UP = 2.4 -- m above the ground
 local CAMERA_LOOK_AHEAD = 6 -- m
 local CAMERA_SMOOTHING = 8 -- 1/s
+local CAMERA_LEAN_SHARE = 0.3 -- Share of the bike's lean the chase camera rolls with
 local PLACEHOLDER_STEP = 8 -- m per stand-in road piece when a track model is not in the place
 local REMOTE_TIMEOUT = 10 -- s
 
@@ -67,22 +72,24 @@ local trackIndex = 1
 local laps = 3
 local transmissionIndex = 2
 local presetIndex = 0 -- 0 = the bench build
-local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Stock
-local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Bike
+local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
 local benchTune: EngineTypes.EcuTune? = nil
+local engineSlot = 0 -- 0 = the vehicle row's engine; else a saved engine from the profile (M)
+local savedEngines: { any } = {}
 
 -- Remotes
 local startRemote: RemoteFunction? = nil
+local profileRemote: RemoteFunction? = nil
 local stopRemote: RemoteFunction? = nil
 local recordsRemote: RemoteFunction? = nil
 local controlsRemote: UnreliableRemoteEvent? = nil
 
 -- My session
-type History = { Clock: number, Distance: number }
+type History = { Clock: number, X: number, Y: number, Heading: number, Lean: number, Speed: number, Crashed: boolean }
 local session: LiveSession? = nil
 local placement: TrackPlacement.Placement? = nil
 local myVehicle: VehicleModelBuilder.BuiltVehicle? = nil
-local lastDistance = 0
 local latency = 0 -- s, one way, from the start call
 local history: { History } = {}
 local controls = LiveSession.NewControls()
@@ -95,6 +102,7 @@ local serverBest: number? = nil
 local resultText = ""
 local resultKind: "Good" | "Bad" | "Info" = "Info"
 local board: string? = nil
+local engineOdometer: number? = nil -- m on the saved engine when this session started
 local cameraFrame: CFrame? = nil
 local hiddenGuis: { ScreenGui } = {}
 
@@ -104,10 +112,10 @@ type Other = {
     Track: TrackTypes.Track?,
     Placement: TrackPlacement.Placement?,
     Vehicle: VehicleModelBuilder.BuiltVehicle?,
-    Snapshot: { number }?,
+    Snapshot: LiveSession.PackedPose?,
     Arrival: number,
     Shown: number, -- m, distance drawn
-    Lane: number,
+    Pose: LiveSession.PackedPose?, -- What is drawn, eased toward the extrapolated snapshot
 }
 local others: { [string]: Other } = {}
 
@@ -131,7 +139,7 @@ local function Settings(): LiveSession.LiveSettings
     }
 end
 
-local function GetEntrant(): Entrant
+local function GetVehicleRowEntrant(): Entrant
     if presetIndex == 0 then
         local assembly = if benchTune then EngineAssembly.WithTune(benchAssembly, benchTune) else benchAssembly
         return DragRace.NewEntrant(assembly.Name, assembly, benchVehicle)
@@ -139,6 +147,21 @@ local function GetEntrant(): Entrant
     local key = AssemblyConfig.PRESET_ORDER[presetIndex]
     local vehicle = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
     return DragRace.NewEntrant(key, (AssemblyConfig.Presets :: any)[key], vehicle)
+end
+
+-- A saved engine goes in the vehicle row's vehicle; the server swaps in the saved parts and wear
+local function GetEntrant(): Entrant
+    local entrant = GetVehicleRowEntrant()
+    local saved = savedEngines[engineSlot]
+    if not saved then return entrant end
+    local withSaved = DragRace.NewEntrant(saved.Name, saved.Assembly, entrant.Vehicle)
+    withSaved.Condition = saved.Record and saved.Record.Condition or nil
+    return withSaved
+end
+
+local function FormatMiles(meters: number): string
+    local miles = meters / Units.METERS_PER_MILE
+    return if miles < 100 then string.format("%.1f mi", miles) else string.format("%d mi", math.floor(miles + 0.5))
 end
 
 local function FormatTime(seconds: number?): string
@@ -159,7 +182,21 @@ local function RefreshOptions()
     optionLabels.Track.Text = if settings.Mode == "TimeTrial" then (TrackConfig.Tracks[settings.TrackId] :: any).Name else "-"
     optionLabels.Laps.Text = if settings.Mode == "TimeTrial" then tostring(laps) else "-"
     optionLabels.Gearbox.Text = settings.Transmission
-    optionLabels.Vehicle.Text = if presetIndex == 0 then `Bench: {entrant.Name} / {entrant.Vehicle.Name}` else `{entrant.Name} / {entrant.Vehicle.Name}`
+    local rowEntrant = GetVehicleRowEntrant()
+    optionLabels.Vehicle.Text = if presetIndex == 0 then `Bench: {rowEntrant.Name} / {rowEntrant.Vehicle.Name}` else `{rowEntrant.Name} / {rowEntrant.Vehicle.Name}`
+    local saved = savedEngines[engineSlot]
+    optionLabels.Engine.Text = if saved and saved.Record then `{entrant.Name} ({FormatMiles(saved.Record.Odometer)})` else "Vehicle's own (no miles kept)"
+end
+
+-- The saved engines, for the Engine row
+local function RefreshSavedEngines()
+    local remote = profileRemote
+    if not remote then return end
+    local ok, response = pcall(function() return remote:InvokeServer({ Action = "Get" }) end)
+    if not ok or type(response) ~= "table" or not response.Ok or type(response.Profile) ~= "table" then return end
+    savedEngines = response.Profile.Engines or {}
+    if engineSlot > #savedEngines then engineSlot = 0 end
+    if gui then RefreshOptions() end
 end
 
 local function SetStatus(text: string, color: Color3?)
@@ -208,12 +245,8 @@ local function EnsureTrack(track: TrackTypes.Track, where: TrackPlacement.Placem
     road.Parent = folder
 end
 
-local function FrameFor(track: TrackTypes.Track, where: TrackPlacement.Placement, distance: number, lane: number): CFrame
-    local clamped = if track.Kind == "Circuit" then distance else math.clamp(distance, 0, track.Length)
-    local x, y, heading = LiveSession.GetPose(track, clamped, lane, where.HalfWidth)
-    -- Lane 0 of a drag strip is the left lane, not the centreline
-    local frame = TrackPlacement.ToFrame(where, x, y, heading)
-    return frame * CFrame.new(where.LaneBase * TrackPlacement.STUDS_PER_METER, 0, 0)
+local function FrameAt(where: TrackPlacement.Placement, x: number, y: number, heading: number): CFrame
+    return TrackPlacement.ToFrame(where, x, y, heading)
 end
 
 --OTHER DRIVERS--
@@ -241,56 +274,68 @@ local function OnRoster(roster: any)
         local where = TrackPlacement.ForMode(entry.Mode, entry.TrackId)
         local vehicle = VehicleModelBuilder.Build(entry.Parts, nil, tostring(entry.Name))
         vehicle.Model.Parent = WorldFolder()
-        others[userId] = { Roster = entry, Track = track, Placement = where, Vehicle = vehicle, Snapshot = nil, Arrival = 0, Shown = 0, Lane = 0 }
+        others[userId] = { Roster = entry, Track = track, Placement = where, Vehicle = vehicle, Snapshot = nil, Arrival = 0, Shown = 0, Pose = nil }
         if track and where then EnsureTrack(track, where) end
     end
 end
 
 --PREDICTION--
 
-local function Predicted(clock: number): number?
-    -- Distance the prediction had at a session clock, interpolated from the history
+-- What the prediction had at a session clock, interpolated from the history
+local function Predicted(clock: number): History?
     for index = #history, 2, -1 do
         local after, before = history[index], history[index - 1]
         if before.Clock <= clock and clock <= after.Clock then
-            local fraction = (clock - before.Clock) / math.max(after.Clock - before.Clock, 1e-6)
-            return before.Distance + fraction * (after.Distance - before.Distance)
+            local t = (clock - before.Clock) / math.max(after.Clock - before.Clock, 1e-6)
+            local turn = (after.Heading - before.Heading + math.pi) % (2 * math.pi) - math.pi
+            return {
+                Clock = clock,
+                X = before.X + t * (after.X - before.X),
+                Y = before.Y + t * (after.Y - before.Y),
+                Heading = before.Heading + t * turn,
+                Lean = before.Lean + t * (after.Lean - before.Lean),
+                Speed = before.Speed + t * (after.Speed - before.Speed),
+                Crashed = if t < 0.5 then before.Crashed else after.Crashed,
+            }
         end
     end
     return nil
 end
 
-local function Reconcile(snapshot: { number })
+-- The server applies our controls a round trip after we did, so its snapshot at clock S matches
+-- what we predicted at S minus the round trip. The difference between the two is real error: part
+-- of it is moved onto the bike now, all of it when it is large or the bike is down on one side only.
+local function Reconcile(pose: LiveSession.PackedPose)
     local current = session
-    if not current or current.Phase == "Countdown" then return end
-    local serverClock, serverDistance, serverSpeed = snapshot[1], snapshot[2], snapshot[3]
-    -- The server's clock runs ahead of ours by the trip of the start reply
-    local predicted = Predicted(serverClock - latency)
+    if not current or current.Phase ~= "Running" or pose.Phase ~= "Running" then return end
+    local predicted = Predicted(pose.Time - 2 * latency)
     if not predicted then return end
-    local gap = serverDistance - predicted
-    local state = current.State
-    if math.abs(gap) > SNAP_DISTANCE then
-        state.Distance += gap
-        state.Speed = serverSpeed
-        table.clear(history)
-        return
+
+    local share = CORRECTION_RATE
+    if pose.Crashed ~= predicted.Crashed then
+        LiveSession.SetCrashed(current, pose.Crashed)
+        share = 1
     end
-    state.Distance += gap * CORRECTION_RATE
-    state.Speed = math.max(state.Speed + (serverSpeed - state.Speed) * CORRECTION_RATE * 0.5, 0)
+    local dx, dy = pose.X - predicted.X, pose.Y - predicted.Y
+    if dx * dx + dy * dy > SNAP_DISTANCE * SNAP_DISTANCE then share = 1 end
+    local dHeading = (pose.Heading - predicted.Heading + math.pi) % (2 * math.pi) - math.pi
+    LiveSession.Nudge(current, dx * share, dy * share, dHeading * share, (pose.Lean - predicted.Lean) * share, (pose.Speed - predicted.Speed) * share)
+    if share == 1 then table.clear(history) end
 end
 
 local function OnSnapshots(snapshots: any)
     if type(snapshots) ~= "table" then return end
     local now = os.clock()
-    for userId, snapshot in snapshots do
-        if type(snapshot) ~= "table" then continue end
+    for userId, packed in snapshots do
+        local pose = LiveSession.UnpackSnapshot(packed)
+        if not pose then continue end
         if userId == tostring(Players.LocalPlayer.UserId) then
-            Reconcile(snapshot)
+            Reconcile(pose)
             continue
         end
         local other = others[userId]
         if other then
-            other.Snapshot = snapshot
+            other.Snapshot = pose
             other.Arrival = now
         end
     end
@@ -312,8 +357,16 @@ local function UpdateControls(dt: number)
     controls.Throttle = Pedal(controls.Throttle, KeyDown("Throttle"), gamepadThrottle)
     controls.Brake = Pedal(controls.Brake, KeyDown("Brake"), gamepadBrake)
     controls.Clutch = Pedal(controls.Clutch, KeyDown("Clutch"), 0)
-    local steer = (if KeyDown("Right") then 1 else 0) - (if KeyDown("Left") then 1 else 0)
-    controls.Steer = if math.abs(gamepadSteer) > 0.15 then gamepadSteer else steer
+    -- Keys lean the bike progressively: a tap is a little lean, holding the key goes to full lean
+    local wanted = (if KeyDown("Right") then 1 else 0) - (if KeyDown("Left") then 1 else 0)
+    if math.abs(gamepadSteer) > 0.15 then
+        controls.Steer = gamepadSteer
+    elseif wanted ~= 0 then
+        controls.Steer = math.clamp(controls.Steer + wanted * STEER_RATE * dt, -1, 1)
+        if controls.Steer * wanted < 0 then controls.Steer = 0 end -- the other key: straight through upright
+    else
+        controls.Steer = math.sign(controls.Steer) * math.max(math.abs(controls.Steer) - STEER_RETURN_RATE * dt, 0)
+    end
 end
 
 local function SendControls()
@@ -433,7 +486,7 @@ local function RefreshHud(dt: number)
         if last then table.insert(lines, `Last {FormatTime(last.Time)}{if last.Valid then "" else " (invalid)"}`) end
         progress = (snapshot.Distance % current.Length) / current.Length
     elseif settings.Mode == "Drag" then
-        timeText = FormatTime(if running then current.State.Time - current.StartTime else 0)
+        timeText = FormatTime(if running then current.Bike.Time - current.StartTime else 0)
         lines = { `{string.format("%.0f", snapshot.Distance)} / {string.format("%.0f", current.Length)} m` }
         progress = snapshot.Distance / current.Length
     else
@@ -441,10 +494,15 @@ local function RefreshHud(dt: number)
         lines = { `{string.format("%.2f", snapshot.Distance / 1000)} / {string.format("%.2f", current.Length / 1000)} km` }
         progress = snapshot.Distance / current.Length
     end
+    table.insert(lines, `Lean {math.floor(math.abs(math.deg(snapshot.Lean)) + 0.5)}°`)
+    if engineOdometer then table.insert(lines, `Engine {FormatMiles(engineOdometer + math.max(current.State.Distance, 0))}`) end
 
     local banner: string? = if resultText ~= "" then resultText else nil
     local bannerKind = resultKind
-    if running and settings.Mode == "TimeTrial" and not snapshot.LapValid then
+    if snapshot.Crashed then
+        banner = "Crashed! Back on the bike in a moment"
+        bannerKind = "Bad"
+    elseif running and settings.Mode == "TimeTrial" and not snapshot.LapValid then
         banner = "Off track: this lap won't count"
         bannerKind = "Bad"
     end
@@ -500,11 +558,14 @@ local function OnEvent(event: any)
             resultText = `Finished. Best {FormatTime(result.BestLap)}`
         end
         if event.PersonalBest then resultText ..= "  New best!" end
+        if type(result.EngineOdometer) == "number" then resultText ..= `  Engine {FormatMiles(result.EngineOdometer)}` end
         resultKind = "Good"
         RefreshBoard()
+        task.spawn(RefreshSavedEngines)
     elseif event.Kind == "Fail" then
         resultText = tostring(event.Reason or "Session ended.")
         resultKind = "Bad"
+        task.spawn(RefreshSavedEngines)
     end
 end
 
@@ -556,9 +617,10 @@ local function Start()
     local entrant = GetEntrant()
     SetStatus("Starting...")
 
+    local slot = if savedEngines[engineSlot] then engineSlot else nil
     local sent = os.clock()
     local ok, response = pcall(function()
-        return remote:InvokeServer(LiveRequest.FromSettings(entrant, settings))
+        return remote:InvokeServer(LiveRequest.FromSettings(entrant, settings, slot))
     end)
     if not ok or type(response) ~= "table" or not response.Ok then
         SetStatus(if ok and type(response) == "table" then tostring(response.Error) else "The server did not answer.", COLORS.Off)
@@ -566,7 +628,9 @@ local function Start()
     end
     latency = math.min((os.clock() - sent) / 2, 0.5)
 
-    -- Predict with what the server accepted
+    -- Predict with what the server accepted, saved engine parts and wear included
+    if type(response.Assembly) == "table" then entrant.Assembly = response.Assembly end
+    entrant.Condition = if type(response.Condition) == "table" then response.Condition else nil
     local predicted, problem = LiveSession.New(entrant, response.Settings)
     if not predicted then
         SetStatus(problem or "Could not start.", COLORS.Off)
@@ -576,13 +640,13 @@ local function Start()
     session = predicted
     placement = TrackPlacement.ForMode(response.Settings.Mode, response.Settings.TrackId)
     board = response.Board
+    engineOdometer = if type(response.EngineOdometer) == "number" then response.EngineOdometer else nil
     serverLaps = {}
     serverBest = nil
     resultText = ""
     resultKind = "Info"
     controls = LiveSession.NewControls()
     sequence = 0
-    lastDistance = 0
     if placement then EnsureTrack(predicted.Track, placement) end
 
     local vehicle = VehicleModelBuilder.Build(entrant.Vehicle.Parts :: any, nil, "MyVehicle")
@@ -595,14 +659,14 @@ local function Start()
     RefreshBoard()
 end
 
-local function UpdateCamera(frame: CFrame, dt: number)
+local function UpdateCamera(frame: CFrame, lean: number, dt: number)
     local camera = workspace.CurrentCamera
     if not camera then return end
     camera.CameraType = Enum.CameraType.Scriptable
     local scale = TrackPlacement.STUDS_PER_METER
     local eye = (frame * CFrame.new(0, CAMERA_UP * scale, CAMERA_BACK * scale)).Position
     local target = (frame * CFrame.new(0, 0.8 * scale, -CAMERA_LOOK_AHEAD * scale)).Position
-    local wanted = CFrame.lookAt(eye, target)
+    local wanted = CFrame.lookAt(eye, target) * CFrame.Angles(0, 0, lean * CAMERA_LEAN_SHARE)
     local alpha = 1 - math.exp(-CAMERA_SMOOTHING * dt)
     cameraFrame = if cameraFrame then cameraFrame:Lerp(wanted, alpha) else wanted
     camera.CFrame = cameraFrame :: CFrame
@@ -617,7 +681,10 @@ local function OnRenderStep(dt: number)
         LiveSession.TakeEvents(current) -- Times come from the server; the prediction's are not shown
 
         local snapshot = LiveSession.GetSnapshot(current)
-        table.insert(history, { Clock = current.Clock, Distance = snapshot.Distance })
+        table.insert(history, {
+            Clock = current.Clock, X = snapshot.X, Y = snapshot.Y, Heading = snapshot.Heading,
+            Lean = snapshot.Lean, Speed = snapshot.Speed, Crashed = snapshot.Crashed,
+        })
         while #history > 0 and history[1].Clock < current.Clock - HISTORY_TIME do
             table.remove(history, 1)
         end
@@ -631,25 +698,39 @@ local function OnRenderStep(dt: number)
         local where = placement
         local vehicle = myVehicle
         if where and vehicle then
-            local frame = FrameFor(current.Track, where, snapshot.Distance, snapshot.Lane)
-            VehicleModelBuilder.Place(vehicle, frame, snapshot.Distance - lastDistance)
-            lastDistance = snapshot.Distance
-            UpdateCamera(frame, dt)
+            local frame = FrameAt(where, snapshot.X, snapshot.Y, snapshot.Heading)
+            BikePose.Place(vehicle, frame, snapshot, dt)
+            UpdateCamera(frame, snapshot.Lean, dt)
         end
     end
 
+    -- Everyone else: extrapolated along their heading from the last snapshot, and eased toward it
     local now = os.clock()
+    local alpha = 1 - math.exp(-OTHER_SMOOTHING * dt)
     for _, other in others do
         local snapshot = other.Snapshot
         local vehicle = other.Vehicle
-        if not snapshot or not vehicle or not other.Track or not other.Placement then continue end
-        local running = snapshot[7] == 1
-        local target = snapshot[2] + (if running then snapshot[3] * (now - other.Arrival) else 0)
-        local alpha = 1 - math.exp(-OTHER_SMOOTHING * dt)
-        local shown = other.Shown + (target - other.Shown) * alpha
-        other.Lane += (snapshot[6] - other.Lane) * alpha
-        VehicleModelBuilder.Place(vehicle, FrameFor(other.Track :: TrackTypes.Track, other.Placement :: TrackPlacement.Placement, shown, other.Lane), shown - other.Shown)
-        other.Shown = shown
+        local where = other.Placement
+        if not snapshot or not vehicle or not where then continue end
+        local ahead = if snapshot.Phase == "Running" and not snapshot.Crashed then snapshot.Speed * (now - other.Arrival) else 0
+        local target = table.clone(snapshot)
+        target.X += math.cos(snapshot.Heading) * ahead
+        target.Y += math.sin(snapshot.Heading) * ahead
+        target.Distance += ahead
+        local shown = other.Pose
+        if not shown then
+            shown = table.clone(target)
+            other.Pose = shown
+        end
+        local drawn = shown :: LiveSession.PackedPose
+        for _, key in { "X", "Y", "Lean", "HangOff", "Pitch", "Wheelie", "FrontTravel", "RearTravel", "Distance" } do
+            (drawn :: any)[key] += ((target :: any)[key] - (drawn :: any)[key]) * alpha
+        end
+        drawn.Heading += ((target.Heading - drawn.Heading + math.pi) % (2 * math.pi) - math.pi) * alpha
+        drawn.FrontSpin = target.FrontSpin
+        drawn.RearSpin = target.RearSpin
+        BikePose.Place(vehicle, FrameAt(where, drawn.X, drawn.Y, drawn.Heading), drawn, dt)
+        other.Shown = drawn.Distance
     end
 
     RefreshHud(dt)
@@ -707,7 +788,7 @@ local function BuildGui(playerGui: PlayerGui)
     screen.Parent = playerGui
     gui = screen
 
-    local frame = Panel(screen, "Panel", UDim2.new(0, 20, 0.5, -230), UDim2.fromOffset(420, 460))
+    local frame = Panel(screen, "Panel", UDim2.new(0, 20, 0.5, -246), UDim2.fromOffset(420, 492))
     frame.Visible = false
     panel = frame
     local title = Label(frame, "LIVE DRIVING", 20, COLORS.Accent, Enum.Font.GothamBlack)
@@ -717,17 +798,18 @@ local function BuildGui(playerGui: PlayerGui)
     OptionRow(frame, 4, "Laps", "Laps", function(direction) laps = math.clamp(laps + direction, 1, LiveSession.MAX_LAPS) end)
     OptionRow(frame, 5, "Gearbox", "Gearbox", function(direction) transmissionIndex = Cycle(transmissionIndex, #TRANSMISSIONS, direction) end)
     OptionRow(frame, 6, "Vehicle", "Vehicle", function(direction) presetIndex = Cycle(presetIndex, #AssemblyConfig.PRESET_ORDER, direction, 0) end)
+    OptionRow(frame, 7, "Engine", "Engine", function(direction) engineSlot = Cycle(engineSlot, #savedEngines, direction, 0) end)
 
     local start = Button(frame, "Drive", COLORS.On)
-    start.LayoutOrder = 7
+    start.LayoutOrder = 8
     start.Activated:Connect(function() task.spawn(Start) end)
-    local status = Label(frame, "Server times only. W/S pedals, Shift clutch, E/Q gears, A/D lane, X leave.", 13, COLORS.Muted)
-    status.LayoutOrder = 8
+    local status = Label(frame, "Server times only. W/S throttle and brake, A/D lean, Shift clutch, E/Q gears, X leave.", 13, COLORS.Muted)
+    status.LayoutOrder = 9
     status.TextWrapped = true
     status.Size = UDim2.new(1, 0, 0, 36)
     statusLabel = status
     local records = Label(frame, "", 13, COLORS.Text)
-    records.LayoutOrder = 9
+    records.LayoutOrder = 10
     records.TextYAlignment = Enum.TextYAlignment.Top
     records.Size = UDim2.new(1, 0, 0, 180)
     boardLabel = records
@@ -750,7 +832,7 @@ end
 
 -- The engine bench passes the build being worked on, like it does for the drag strip
 function LiveRaceController.SetBench(assembly: EngineTypes.EngineAssembly?, vehicle: VehiclePartTypes.VehicleAssembly, tune: EngineTypes.EcuTune?)
-    benchAssembly = assembly or AssemblyConfig.Presets.Stock
+    benchAssembly = assembly or AssemblyConfig.Presets.Bike
     benchVehicle = vehicle
     benchTune = tune
     if gui then RefreshOptions() end
@@ -763,6 +845,7 @@ end
 function LiveRaceController.Toggle()
     if not panel then return end
     panel.Visible = not panel.Visible
+    if panel.Visible then task.spawn(RefreshSavedEngines) end
 end
 
 local function OnPanelKey(_actionName: string, inputState: Enum.UserInputState, _inputObject: InputObject): Enum.ContextActionResult
@@ -784,6 +867,11 @@ function LiveRaceController.Init()
         return
     end
     startRemote = remotes:WaitForChild("LiveStart") :: RemoteFunction
+    task.spawn(function()
+        local profileRemotes = ReplicatedStorage:WaitForChild("Remotes", REMOTE_TIMEOUT)
+        local found = if profileRemotes then profileRemotes:WaitForChild("Profile", REMOTE_TIMEOUT) else nil
+        if found and found:IsA("RemoteFunction") then profileRemote = found end
+    end)
     stopRemote = remotes:WaitForChild("LiveStop") :: RemoteFunction
     recordsRemote = remotes:WaitForChild("LiveRecords") :: RemoteFunction
     controlsRemote = remotes:WaitForChild("LiveControls") :: UnreliableRemoteEvent

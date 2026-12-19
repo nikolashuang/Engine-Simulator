@@ -21,6 +21,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+import revforge_bike as B
 import revforge_common as C
 import revforge_vehicles as V
 
@@ -36,7 +37,7 @@ CAR_TYRES = {
     "TYRE_CAR_DRAG": (0.300, 0.165, 0.07),
 }
 
-# id: (front width, rear width, crown roundness 0..1); radii from the bike chassis
+# id: (front width, rear width, crown roundness 0..1, unused since the revforge_bike wheel); radii from the bike chassis
 BIKE_TYRES = {
     "TYRE_BIKE_STREET": (0.12, 0.18, 0.9),
     "TYRE_BIKE_SPORT": (0.12, 0.18, 1.0),
@@ -95,17 +96,15 @@ def CarTyre(name, width, rimRadius, shoulder, collection, radius=CAR_TYRE_RADIUS
     return Finish(name, bm, ["Tyre"], collection)
 
 
-def BikeTyre(name, width, radius, rimRadius, roundness, collection):
-    half = width / 2
-    crown = half * roundness + 0.01 * (1 - roundness)
-    profile = [(rimRadius + 0.005, -half * 0.78)]
-    for i in range(13):
-        a = -math.pi / 2 + math.pi * i / 12
-        profile.append((radius - crown + crown * math.cos(a), half * math.sin(a)))
-    profile.append((rimRadius + 0.005, half * 0.78))
-    bm = bmesh.new()
-    Revolve(bm, profile, 40)
-    return Finish(name, bm, ["Tyre"], collection)
+def BikeTyre(name, width, front, collection):
+    """Motorcycle tyre from the revforge_bike wheel (round crown, slanted grooves), axle on X."""
+    parts = B.BuildWheel(collection, front, atOrigin=True, width=width)
+    for obj in parts[1:]:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    tyre = parts[0]
+    tyre.name = name
+    tyre.data.name = name
+    return tyre
 
 
 def BuildTyres():
@@ -113,9 +112,9 @@ def BuildTyres():
     C.ClearCollection(collection)
     for tyreId, (width, rimRadius, shoulder) in CAR_TYRES.items():
         CarTyre(tyreId, width, rimRadius, shoulder, collection)
-    for tyreId, (front, rear, roundness) in BIKE_TYRES.items():
-        BikeTyre(f"{tyreId}_F", front, V.FRONT_RADIUS, V.RIM_RADIUS, roundness, collection)
-        BikeTyre(f"{tyreId}_R", rear, V.REAR_RADIUS, V.RIM_RADIUS, roundness, collection)
+    for tyreId, (front, rear, _) in BIKE_TYRES.items():
+        BikeTyre(f"{tyreId}_F", front, True, collection)
+        BikeTyre(f"{tyreId}_R", rear, False, collection)
     Anchor(collection)
     return collection
 
@@ -170,23 +169,11 @@ def CarRim(name, design, collection, radius=CAR_RIM_RADIUS, width=CAR_RIM_WIDTH)
     return Finish(name, bm, ["Rim", "Metal"], collection, smoothMaterials=())
 
 
-def BikeRim(name, width, collection, spokes=5):
-    bm = bmesh.new()
-    radius = V.RIM_RADIUS
-    RimBarrel(bm, radius - 0.006, width * 0.8)
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=0.05, radius2=0.05, depth=width * 0.7, matrix=Matrix.Rotation(math.pi / 2, 4, "Y"))
-    for k in range(spokes):
-        base = 2 * math.pi * k / spokes
-        for split in (-0.12, 0.12):
-            Spoke(bm, 0, 0.045, radius - 0.015, base + split * 0.0, 0.018, 0.012, twist=0.0) if False else None
-            p0 = Vector((0, 0.045 * math.cos(base), 0.045 * math.sin(base)))
-            p1 = Vector((0, (radius - 0.015) * math.cos(base + split), (radius - 0.015) * math.sin(base + split)))
-            axis = p1 - p0
-            matrix = Matrix.Translation((p0 + p1) / 2) @ axis.normalized().to_track_quat("Z", "X").to_matrix().to_4x4()
-            cube = bmesh.ops.create_cube(bm, size=1.0)
-            bmesh.ops.scale(bm, vec=Vector((0.012, 0.018, axis.length)), verts=cube["verts"])
-            bmesh.ops.transform(bm, matrix=matrix, verts=cube["verts"])
-    return Finish(name, bm, ["RimBlack"], collection, smoothMaterials=())
+def BikeRim(name, front, collection):
+    """Motorcycle rim from the revforge_bike wheel: barrel, hub and six pairs of thin spokes."""
+    parts = B.BuildWheel(collection, front, atOrigin=True)
+    bpy.data.objects.remove(parts[0], do_unlink=True)
+    return B.K.Join(name, parts[1:])
 
 
 def BuildRims():
@@ -195,8 +182,8 @@ def BuildRims():
     CarRim("RIM_CAR_SPOKE5", "SPOKE5", collection)
     CarRim("RIM_CAR_MESH", "MESH", collection)
     CarRim("RIM_CAR_DISH", "DISH", collection)
-    BikeRim("RIM_BIKE_SPLIT_F", 0.10, collection)
-    BikeRim("RIM_BIKE_SPLIT_R", 0.15, collection)
+    BikeRim("RIM_BIKE_SPLIT_F", True, collection)
+    BikeRim("RIM_BIKE_SPLIT_R", False, collection)
     Anchor(collection)
     return collection
 

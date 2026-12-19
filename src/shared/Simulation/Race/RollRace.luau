@@ -70,7 +70,7 @@ RollRace.TELEMETRY_INTERVAL = 1 / 10 -- s
 RollRace.TIE_MARGIN = 1e-4
 
 local function Dnf(entrant: Entrant, vehicleName: string, outcome: EngineTypes.AssemblyOutcome, reason: string): RollLane
-    return { Name = entrant.Name, VehicleName = vehicleName, VehicleKind = "Car", Outcome = outcome, Finished = false, DidNotFinish = reason, GreenGear = 0, Telemetry = {} }
+    return { Name = entrant.Name, VehicleName = vehicleName, VehicleKind = "Motorcycle", Outcome = outcome, Finished = false, DidNotFinish = reason, GreenGear = 0, Telemetry = {} }
 end
 
 -- Lowest gear whose rpm at this speed stays under the shift point

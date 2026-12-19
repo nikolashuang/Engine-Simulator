@@ -20,6 +20,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
 local VehiclePartTypes = require(Shared.Simulation.Vehicle.VehiclePartTypes)
 local ProfileTypes = require(Shared.Simulation.Profile.ProfileTypes)
+local EngineMileage = require(Shared.Simulation.Engine.EngineMileage)
+local EngineWear = require(Shared.Simulation.Engine.EngineWear)
+local EngineAssembly = require(Shared.Simulation.Engine.EngineAssembly)
+local EngineDyno = require(Shared.Simulation.Engine.EngineDyno)
+local Units = require(Shared.Utilities.Units)
 local DragController = require(script.Parent.DragController)
 local MotorsportController = require(script.Parent.MotorsportController)
 local TrackConfig = require(Shared.Race.TrackConfig)
@@ -140,6 +145,70 @@ local function Request(request: any, success: string?)
     if success then SetStatus(success, COLORS.On) end
 end
 
+--MILEAGE--
+
+local STATUS_COLORS = {
+    New = COLORS.On,
+    Good = COLORS.Text,
+    Worn = COLORS.Accent,
+    RebuildDue = COLORS.Off,
+    Failed = COLORS.Off,
+}
+local powerCache: { [string]: { number } } = {}
+
+local function FormatMiles(meters: number): string
+    local miles = meters / Units.METERS_PER_MILE
+    if miles < 100 then return string.format("%.1f mi", miles) end
+    local grouped = (string.gsub(string.reverse(tostring(math.floor(miles + 0.5))), "(%d%d%d)", "%1,"))
+    return (string.gsub(string.reverse(grouped), "^,", "")) .. " mi"
+end
+
+-- Peak hp of the engine new and as worn now, from the dyno model (cached per build and wear)
+local function GetPower(saved: any): (number?, number?)
+    local record = saved.Record
+    local key = `{saved.Name}|{table.concat({ saved.Assembly.Parts.Block, saved.Assembly.Parts.Pistons, saved.Assembly.Parts.CylinderHead, saved.Assembly.Parts.Camshaft, tostring(saved.Assembly.Parts.Turbo) }, ",")}|{saved.Assembly.Settings.RevLimitRpm}`
+    local wearKey = key
+    for _, part in EngineWear.PARTS do
+        wearKey ..= string.format("|%.3f", record.Condition[part])
+    end
+    local cached = powerCache[wearKey]
+    if cached then return cached[1], cached[2] end
+
+    local build = EngineAssembly.Build(saved.Assembly)
+    local config = build.Config
+    if not config then return nil, nil end
+    local settings = EngineDyno.GetDefaultSettings(config)
+    local newPower = if powerCache[key] then powerCache[key][1] else EngineDyno.RunSweep(config, settings).PeakPower
+    powerCache[key] = { newPower, newPower }
+    settings.Condition = record.Condition
+    local nowPower = EngineDyno.RunSweep(config, settings).PeakPower
+    powerCache[wearKey] = { newPower, nowPower }
+    return newPower, nowPower
+end
+
+local function MileageText(saved: any): (string, Color3)
+    local record = saved.Record
+    if not record then return "No mileage record", COLORS.Muted end
+    local status = EngineMileage.GetStatus(record)
+    local worst, condition = EngineWear.GetWorstPart(record.Condition)
+    local parts = { `   {FormatMiles(record.Odometer)}` }
+    if record.Rebuilds > 0 then table.insert(parts, `{FormatMiles(EngineMileage.GetDistanceSinceRebuild(record))} since rebuild`) end
+    if record.Failure then
+        table.insert(parts, EngineWear.FAILURE_NAMES[record.Failure] or "Failed")
+    else
+        table.insert(parts, `{EngineMileage.STATUS_NAMES[status]} ({string.lower(worst)} {math.floor(condition * 100 + 0.5)}%)`)
+        local ok, newPower, nowPower = pcall(GetPower, saved)
+        if ok and newPower and nowPower then
+            table.insert(parts, `{math.floor(Units.WattsToHorsepower(nowPower) + 0.5)} of {math.floor(Units.WattsToHorsepower(newPower) + 0.5)} hp`)
+        end
+    end
+    return table.concat(parts, " · "), STATUS_COLORS[status] or COLORS.Muted
+end
+
+local function Rebuild(slot: number, saved: any, kind: string)
+    Request({ Action = "RebuildEngine", Slot = slot, Kind = kind }, `{EngineMileage.REBUILD_NAMES[kind]} done on "{saved.Name}" (free in sandbox).`)
+end
+
 function ProfileController.RenderProfile()
     local current = profile
     if not current then return end
@@ -148,7 +217,7 @@ function ProfileController.RenderProfile()
     for slot, saved in current.Engines do
         local active = current.Active.Engine == slot
         local turbo = if saved.Assembly.Parts.Turbo then ", turbo" else ""
-        local row = ListRow(engineList, slot, `{if active then "★ " else ""}{saved.Name}{turbo}`, if active then COLORS.Accent else nil)
+        local row = ListRow(engineList, slot * 2 - 1, `{if active then "★ " else ""}{saved.Name}{turbo}`, if active then COLORS.Accent else nil)
         RowButtons(row, {
             { "Load", function()
                 if loadEngineListener then loadEngineListener(saved.Assembly) end
@@ -160,6 +229,13 @@ function ProfileController.RenderProfile()
                 Request({ Action = "SaveEngine", Slot = slot, Engine = { Name = (benchAssembly :: any).Name, Assembly = { Parts = (benchAssembly :: any).Parts, Settings = (benchAssembly :: any).Settings, Tune = benchTune } } }, "Overwritten.")
             end, 44 },
             { "Del", function() Request({ Action = "DeleteEngine", Slot = slot }, "Deleted.") end, 38, COLORS.Off },
+        })
+        local text, color = MileageText(saved)
+        local mileageRow = ListRow(engineList, slot * 2, text, color)
+        if mileageRow then (mileageRow:FindFirstChildOfClass("TextLabel") :: TextLabel).TextSize = 12 end
+        RowButtons(mileageRow, {
+            { "Top end", function() Rebuild(slot, saved, "TopEnd") end, 58 },
+            { "Full", function() Rebuild(slot, saved, "Full") end, 44 },
         })
     end
 
@@ -233,7 +309,8 @@ local function ShowGarage(userId: number, name: string)
     local lines = { `{name}'s garage   (races {garage.Record.Races}, wins {garage.Record.Wins})` }
     for slot, saved in garage.Engines do
         local active = if garage.Active.Engine == slot then "★ " else ""
-        table.insert(lines, `{active}Engine: {saved.Name}{if saved.Assembly.Parts.Turbo then " (turbo)" else ""}`)
+        local miles = if saved.Record then `, {FormatMiles(saved.Record.Odometer)}` else ""
+        table.insert(lines, `{active}Engine: {saved.Name}{if saved.Assembly.Parts.Turbo then " (turbo)" else ""}{miles}`)
     end
     for slot, saved in garage.Vehicles do
         local active = if garage.Active.Vehicle == slot then "★ " else ""
@@ -457,9 +534,9 @@ local function BuildGui(playerGui: PlayerGui)
     persistenceLabel = persistence
 
     Header(mine, 3, "Engines", "Save bench engine", SaveNewEngine)
-    engineList = ScrollList(mine, 4, 140)
+    engineList = ScrollList(mine, 4, 170)
     Header(mine, 5, "Vehicles", "Save garage vehicle", SaveNewVehicle)
-    vehicleList = ScrollList(mine, 6, 140)
+    vehicleList = ScrollList(mine, 6, 110)
 
     local setupRow = Instance.new("Frame")
     setupRow.BackgroundTransparency = 1

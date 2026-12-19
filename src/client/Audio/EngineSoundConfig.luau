@@ -16,12 +16,13 @@
     are uploads named after real bikes, which Nikolas asked for (2026-12-15).
     - Car: "Inline 4 Exhaust Note (3)" by Excluzoo (123973192632019), a recorded inline-4 exhaust
       with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
-    - Motorcycle (600 inline-4): "zx6r sound idle" by hopeicanredem11 (94272339716686)
-    - LiterInline4: idle (132709436658705) plus low/mid/top pieces of one rev sweep
-      (137556159329894, 111077355576470, 74097046640739), all Nikolas's own inline-4 recordings. Earlier "s1000rr idle" and "s1000rr rev" by
-      Scy_Logic (129062055878520, 82915762361351) still load if wanted
-    - LiterCrossplane4: idle (96327732050942) and high revs (122677327441944) from Nikolas's
-      own R1 recordings, mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
+    - Motorcycle (600 inline-4): the LiterInline4 sound, scaled to its rev limit. Earlier "zx6r
+      sound idle" by hopeicanredem11 (94272339716686) still loads if wanted
+    - LiterInline4: idle (88677715613122) plus a chain of 14 loops cut along Nikolas's own dyno pull
+      (i4-pull-01..14), all his own inline-4 recordings, cleaned. Earlier
+      "s1000rr idle" and "s1000rr rev" by Scy_Logic (129062055878520, 82915762361351) still load
+    - LiterCrossplane4: idle (116926040657333) and high revs (132399797484579) from Nikolas's
+      own R1 recordings, cleaned; mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
       Idle" by cuteboyesan (114930818804675) and high "2008 YZF R1 rev limiter" by BRUH250TH
       (96438826696669) still load if wanted
     - LiterV4: "Aprilia RSV4 SC Project GP 22 exhaust Idle" by ProGamersCh (134859099108795)
@@ -81,6 +82,7 @@ export type LoopLayer = {
     Crossfade: number, -- s of clip time the two players overlap at the seam
     PitchCurve: Interpolation.Curve?,
     Seamless: boolean?, -- File loops cleanly from LoopEnd back to LoopStart; played with native looping
+    CenterRpm: number?, -- Chain only: rpm where this layer plays alone (default RecordedRpm)
 }
 
 export type SoundProfile = {
@@ -108,6 +110,8 @@ export type SoundProfile = {
     TopBlendEnd: number?, -- ...and where it has fully taken over (default 0.85)
     PitchCurve: Interpolation.Curve?, -- Pitch of the recording vs clip time (X s, Y relative to RecordedRpm); flattened on playback
     Seamless: boolean?, -- File loops cleanly from LoopEnd back to LoopStart; played with native looping
+    ReferenceMaxRpm: number?, -- Rev limit the RecordedRpm values are for; other limits scale pitch to match
+    Chain: { LoopLayer }?, -- Loops along one rev sweep in rising rpm; replaces the own loop and Mid/High/Top
 }
 
 export type EffectSound = {
@@ -207,73 +211,80 @@ EngineSoundConfig.Car = Profile({
     LoopEnd = 5.8, -- Clip is 5.93 s
 })
 
-EngineSoundConfig.Motorcycle = Profile({
-    Starter = EngineSoundConfig.Effects.MotorcycleStarter,
-    Asset = "rbxassetid://94272339716686",
-    RecordedRpm = 4000, -- (calibration) tone 42 Hz (1260 rpm as fired, a real idle); 15000 rpm plays at 3.75x
-    Volume = 0.15, -- RMS 0.34
-    IdleVolumeFraction = 0.6,
-    HighGainDb = -3, -- (calibration) less buzz
-    LoopEnd = 6.9, -- Clip is 7.06 s
-})
+-- One loop of the inline-4 dyno pull: RMS 0.20 (calibration: Volume puts it level with the idle loop)
+local function PullLayer(id: string, recordedRpm: number, loopEnd: number): LoopLayer
+    return UpperLayer({
+        Asset = "rbxassetid://" .. id,
+        RecordedRpm = recordedRpm, -- (calibration) measured firing frequency x 30
+        Volume = 0.36,
+        LoopStart = 0,
+        LoopEnd = loopEnd,
+        Seamless = true,
+    })
+end
 
 EngineSoundConfig.LiterInline4 = Profile({
     Starter = EngineSoundConfig.Effects.MotorcycleStarter,
-    Asset = "rbxassetid://132709436658705", -- Nikolas's own inline-4 idle recording, from 2.5 s on
-    RecordedRpm = 1200, -- Recorded at idle, so it plays at its own pitch at idle
-    MaxPlaybackSpeed = 2.5, -- Fades out under the mid layer before it sounds sped up
-    Volume = 0.47, -- RMS 0.18; idle output about 0.19, like the other bikes
+    ReferenceMaxRpm = 13800, -- Pitched for this rev limit; other limits scale the whole sweep
+    -- Every layer is from Nikolas's own inline-4 recordings, rebuilt offline (cleanloop.py): the
+    -- pitch is flattened to one note, the piece is cut to whole engine cycles so it loops
+    -- seamlessly, and sound that does not repeat with the engine (background noise) is removed.
+    Asset = "rbxassetid://88677715613122", -- Idle recording 2.5-12.7 s, 68 Hz
+    RecordedRpm = 2045, -- (calibration) 68.2 Hz firing = 2045 rpm (measured in Studio), same scale as the upper layers so the pitch never steps back at a handover
+    MaxPlaybackSpeed = 2.5, -- Fades out under the next layer before it sounds sped up
+    Volume = 0.375, -- RMS 0.22; idle output about 0.19, like the other bikes
     IdleVolumeFraction = 0.6,
     HighGainDb = -3,
-    LoopStart = 0.5, -- Steady 66-71 Hz throughout
-    LoopEnd = 10.1, -- Clip is 10.2 s
-    Crossfade = 0.3,
-    -- Mid, High and Top are cut from one bottom-to-top rev in Nikolas's rev recording. Each
-    -- piece was flattened to one pitch and cut to whole firing cycles offline, so it loops
-    -- seamlessly at a steady note instead of jumping back down at the seam.
-    Mid = UpperLayer({
-        Asset = "rbxassetid://137556159329894", -- Rev recording 0.10-0.45 s, 84-131 Hz
-        RecordedRpm = 3300, -- Flattened to 110 Hz
-        Volume = 0.2, -- RMS 0.33
-        LoopStart = 0,
-        LoopEnd = 0.2896,
-        Seamless = true,
-    }),
-    MidBlendStart = 0.13,
-    MidBlendEnd = 0.23,
-    High = UpperLayer({
-        Asset = "rbxassetid://111077355576470", -- Rev recording 8.75-9.15 s, 197-272 Hz
-        RecordedRpm = 6900, -- Flattened to 233 Hz
-        Volume = 0.25, -- RMS 0.27
-        LoopStart = 0,
-        LoopEnd = 0.3736,
-        Seamless = true,
-    }),
-    HighBlendStart = 0.3,
-    HighBlendEnd = 0.47,
-    Top = UpperLayer({
-        Asset = "rbxassetid://74097046640739", -- Rev recording 9.25-9.60 s, 298-383 Hz
-        RecordedRpm = 9800, -- Flattened to 331 Hz
-        Volume = 0.27, -- RMS 0.26
-        LoopStart = 0,
-        LoopEnd = 0.3324,
-        Seamless = true,
-    }),
-    TopBlendStart = 0.55,
-    TopBlendEnd = 0.7,
+    LoopStart = 0,
+    LoopEnd = 9.9894,
+    Seamless = true,
+    -- Nikolas's own dyno pull (2026-12-19): 14 loops cut along one steady climb, 15% apart in rpm.
+    -- Each is flattened to one pitch and one loudness and cut to whole engine cycles (art/export/audio/
+    -- i4-pull-NN.flac). Neighbours are so close in pitch that the tone climbs without the up-down
+    -- Nikolas heard when three far-apart recordings handed over. RecordedRpm = measured firing Hz x 30.
+    -- Earlier rev layers, still loadable: 118715627295744, 74482253335575, 100569096096013
+    Chain = {
+        UpperLayer({ -- The idle loop above, played alone at idle
+            Asset = "rbxassetid://88677715613122",
+            RecordedRpm = 2045,
+            CenterRpm = 1200,
+            MaxPlaybackSpeed = 2.5,
+            Volume = 0.375,
+            LoopStart = 0,
+            LoopEnd = 9.9894,
+            Seamless = true,
+        }),
+        PullLayer("84862229444196", 2159, 0.333333),
+        PullLayer("129225637695527", 2484, 0.289864),
+        PullLayer("76468611059291", 2860, 0.252041),
+        PullLayer("107664109980449", 3286, 0.219161),
+        PullLayer("109713671453143", 3776, 0.190590),
+        PullLayer("110218872088786", 4339, 0.193356),
+        PullLayer("99181107129795", 4981, 0.168118),
+        PullLayer("122577403708508", 5751, 0.146190),
+        PullLayer("79665012030593", 6606, 0.145283),
+        PullLayer("87832852003404", 7576, 0.142132),
+        PullLayer("98416693894143", 8738, 0.137324),
+        PullLayer("112957777580811", 9986, 0.143288),
+        PullLayer("125257112724824", 11481, 0.145374),
+        PullLayer("118764658668993", 12180, 0.147052),
+    },
 })
+
+-- Nikolas (2026-12-18): the Supersport 600 uses the inline-4 sound too, scaled to its rev limit
+EngineSoundConfig.Motorcycle = EngineSoundConfig.LiterInline4
 
 EngineSoundConfig.LiterCrossplane4 = Profile({
     Starter = EngineSoundConfig.Effects.MotorcycleStarter,
-    Asset = "rbxassetid://96327732050942", -- Nikolas's own R1 idle recording, from 9 s on
+    Asset = "rbxassetid://116926040657333", -- Nikolas's own R1 idle recording 9.6-15.7 s, cleaned (cleanloop.py)
     RecordedRpm = 1300, -- Recorded at idle, so it plays at its own pitch at idle
     MaxPlaybackSpeed = 2.5, -- Fades out under the mid layer before it sounds sped up
-    Volume = 0.26, -- RMS 0.32; idle output about 0.19, like the other bikes
+    Volume = 0.32, -- RMS 0.26; idle output about 0.19, like the other bikes
     IdleVolumeFraction = 0.6,
     HighGainDb = -3,
-    LoopStart = 1.0, -- Steady after 1 s
-    LoopEnd = 6.6, -- Clip is 6.7 s
-    Crossfade = 0.3,
+    LoopStart = 0,
+    LoopEnd = 5.9586,
+    Seamless = true, -- Flattened to one note and cut to whole cycles; no comb, to keep the crossplane lope
     Mid = UpperLayer({
         Asset = "rbxassetid://117474155086057",
         RecordedRpm = 4250, -- Tone 68 Hz, the crank turning at about 4100 rpm
@@ -285,12 +296,12 @@ EngineSoundConfig.LiterCrossplane4 = Profile({
     HighBlendStart = 0.45,
     HighBlendEnd = 0.7,
     High = UpperLayer({
-        Asset = "rbxassetid://122677327441944", -- Nikolas's own R1 recording, high revs
-        RecordedRpm = 14500, -- Recorded near the limiter
-        Volume = 0.6, -- RMS 0.12
-        LoopStart = 6.35, -- One steady stretch at 117-119 Hz; earlier the revs bounce
-        LoopEnd = 7.35, -- every 1.3 s (103 to 118 Hz), which Nikolas heard as hiccups
-        Crossfade = 0.2,
+        Asset = "rbxassetid://132399797484579", -- Nikolas's own R1 recording 28-30 s, cleaned (cleanloop.py)
+        RecordedRpm = 14500, -- Held revs near the limiter, flattened to 119 Hz
+        Volume = 0.31, -- RMS 0.23
+        LoopStart = 0,
+        LoopEnd = 1.8592,
+        Seamless = true,
     }),
 })
 

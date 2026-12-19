@@ -61,8 +61,8 @@ local running = false
 local lastResult: RaceResult? = nil
 local playing = false
 
-local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Stock
-local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Hatchback
+local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Bike
+local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
 local benchTune: EngineTypes.EcuTune? = nil
 local opponentPresetIndex = 1
 local lanes: { Entrant } = {}
@@ -93,7 +93,7 @@ end
 
 local function Kind(entrant: Entrant): string
     local chassis = VehicleBuild.GetPart(entrant.Vehicle.Parts.Chassis)
-    return if chassis then (chassis :: any).Kind else "Car"
+    return if chassis then (chassis :: any).Kind else "Motorcycle"
 end
 
 local function Options(entrant: Entrant): GearingConfig.GearingOptions
@@ -477,7 +477,7 @@ end
 
 -- Called by the bench when its build, vehicle or tune changes; lane A follows it
 function DragController.SetBench(assembly: EngineTypes.EngineAssembly?, vehicle: VehiclePartTypes.VehicleAssembly, tune: EngineTypes.EcuTune?)
-    benchAssembly = assembly or AssemblyConfig.Presets.Stock
+    benchAssembly = assembly or AssemblyConfig.Presets.Bike
     benchVehicle = vehicle
     benchTune = tune
     if gui then ResetLane(1) end

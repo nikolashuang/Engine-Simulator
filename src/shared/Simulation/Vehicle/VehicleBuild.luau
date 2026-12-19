@@ -134,7 +134,7 @@ function VehicleBuild.Build(assembly: VehicleAssembly, engine: EngineTypes.Engin
     Fits(aero)
 
     -- Engine: mounts and weight
-    local engineAssembly = engine or AssemblyConfig.Presets.Stock
+    local engineAssembly = engine or AssemblyConfig.Presets.Bike
     local engineMass: number? = nil
     if chassis then
         local parts = registry or ComponentRegistry.Default
@@ -224,9 +224,6 @@ function VehicleBuild.Build(assembly: VehicleAssembly, engine: EngineTypes.Engin
     if chassis.DrivenAxle == "Front" and aero.LiftRearChange < -0.1 then
         Add("PoorPerformance", "DOWNFORCE_ON_UNDRIVEN_AXLE", `The {aero.Name} pushes down the rear, but this chassis drives the front wheels.`)
     end
-    if chassis.Kind == "Car" and tyres.Id == "TYRE_CAR_DRAG" and chassis.DrivenAxle == "Front" and suspension.CgHeightChange > 0 then
-        Add("Compatible", "DRAG_SETUP_ON_FRONT_DRIVE", "Raising a front-drive car moves more weight off the driven wheels under acceleration.")
-    end
 
     if Worst() == "CannotAssemble" then
         return { Outcome = "CannotAssemble", Issues = issues, Derived = nil, Vehicle = nil }
@@ -247,6 +244,7 @@ function VehicleBuild.Build(assembly: VehicleAssembly, engine: EngineTypes.Engin
         TireFriction = tyres.Friction,
         TireSlipPeak = tyres.SlipPeak,
         TireSlidingFactor = tyres.SlidingFactor,
+        TireLateralFriction = tyres.LateralFriction,
         LiftAreaFront = chassis.LiftAreaFront + aero.LiftFrontChange,
         LiftAreaRear = liftRear,
         Brakes = table.clone(chassis.Brakes),

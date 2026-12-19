@@ -20,6 +20,7 @@ by whoever reaches the finish line first after green. Lanes do not interact.
 
 local RaceTypes = require("./RaceTypes")
 local EngineTypes = require("../Engine/EngineTypes")
+local EngineMileage = require("../Engine/EngineMileage")
 local EngineAssembly = require("../Engine/EngineAssembly")
 local VehicleTypes = require("../Vehicle/VehicleTypes")
 local VehiclePartTypes = require("../Vehicle/VehiclePartTypes")
@@ -90,7 +91,7 @@ local function Dnf(entrant: Entrant, vehicleName: string, outcome: EngineTypes.A
     return {
         Name = entrant.Name,
         VehicleName = vehicleName,
-        VehicleKind = "Car",
+        VehicleKind = "Motorcycle",
         Outcome = outcome,
         Finished = false,
         DidNotFinish = reason,
@@ -134,6 +135,9 @@ function DragRace.Prepare(entrant: Entrant): (PreparedLane?, string, EngineTypes
 
     local launchRpm, shiftRpm = DragRace.GetLaunchPoints(entrant, engine)
     local state = VehicleSimulator.NewState(engine)
+    if entrant.Condition then
+        state.Engine.Condition = table.clone(entrant.Condition)
+    end
     local input = VehicleSimulator.NewInput()
 
     -- Start, idle, pedal in, first gear
@@ -291,6 +295,7 @@ function DragRace.RunLane(entrant: Entrant, settings: RaceSettings?): LaneResult
         ClutchTemperature = state.ClutchTemperature,
         Shifts = shifts,
         Telemetry = telemetry,
+        EngineUse = EngineMileage.GetUse(state.Engine, state.Distance),
     }
 end
 

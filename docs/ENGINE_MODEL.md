@@ -321,6 +321,23 @@ Wear (condition 1 = new, 0 = failed), loss per second:
 
 Examples: 8° of knock holes a Track piston in about 29 s, and 4° in about 110 s. At 40% over mechanical max the valvetrain or a rod lets go in a few seconds. Worn parts cost indicated work (rings up to 20%, gasket and valves up to 10% each). Worn bearings add up to 100% friction.
 
+### Mileage and service wear (2026-12-19)
+
+Normal running wears every part a little per crank turn (Archard-style: wear grows with sliding distance and load). With n = rpm/60 turns per second, speed s = rpm / (0.8 × recommended max), load L = indicated MEP / 1.2 MPa and k = (1 − 0.8) / ServiceLife × SERVICE_PACE × (1 + 2 × cold oil):
+
+| Part | Mechanism | Loss per second (all estimate) |
+| --- | --- | --- |
+| Pistons | Ring and bore wear | k·n·1.0·(0.1 + 0.9 L)·s |
+| Cylinder head | Valve seats, gasket | k·n·0.6·(0.2 + 0.8 L)·s |
+| Camshaft | Lobes and followers | k·n·0.7·s² |
+| Crankshaft | Main bearings | k·n·0.8·(0.5 L + 0.5 s²) |
+| Connecting rods | Fatigue | k·n·0.3·s⁴ |
+
+- `ServiceLife` = 10 million crank turns at the reference duty (estimate, from club race engine rebuild intervals). `SERVICE_PACE` = 1: real race-engine pace, Nikolas's choice; one constant speeds it up for gameplay.
+- A rebuild is due when the worst part reaches 0.8 (`REBUILD_DUE`); by then a Stock engine has lost about 12% of peak power on the dyno. Left alone, service wear ends in a failure.
+- Hard track driving (Club Circuit, `RaceDriver`): rebuild due after about 2,500 miles for the Stock 2.0, 1,150 for the Track 2.0, 1,550 for the Supersport 600 and 1,950 for the Hyper Sport I4. Bikes rev higher per mile, so they wear faster per mile. A 60 mph cruise wears the rings well over 5 times less per mile than flat out.
+- Mileage lives on the saved engine (`EngineRecord`: odometer, crank turns, running time, condition, failure, rebuilds). Runs only ever lower condition. Top-end rebuild = pistons/rings, head, valvetrain; full rebuild = everything; a thrown rod or spun bearing needs a full rebuild. Fitting a different part in a wearing slot makes that part new; a different block is a new engine.
+
 ## Turbocharger (Phase 7)
 
 One shaft, speed ω, inertia J (all part values are estimates, see `ComponentConfig` TURBO_*):
@@ -334,6 +351,33 @@ One shaft, speed ω, inertia J (all part values are estimates, see `ComponentCon
 - Wastegate: PI on boost (gain 2e-5 /Pa, integral 1.5e-4 /(Pa·s), calibration). Target = ambient + max(BoostTarget × pedal, spring).
 
 Results (Turbo 2.0 preset: CR 9.4 low-compression pistons, small turbo, 0.5 bar): 237 N·m at 3500 rpm and 186 hp at 6500, against 168 N·m for the same engine NA. A tip-in at 4000 rpm overshoots to +0.59 bar and settles in about 1 s. At 1.2 bar the small turbo reaches target by 3500 rpm and fades at the top (hot charge, 2.7 bar before the turbine, near max shaft speed). The large turbo only makes full boost from about 5000 rpm but makes more peak power (274 vs 240 hp at 6500).
+
+## Motorcycle dynamics (2026-12-19)
+
+`Simulation/Dynamics/BikeDynamics` moves a motorcycle on a flat plane at the same fixed step (1/240 s). The engine, clutch and gearbox are `VehicleSimulator`'s; the rear wheel's spin drives them.
+
+- Body: forward and sideways speed, yaw rate; forces from the two tyres, drag and lift.
+- Wheels: each spins (implicit in the tyre stiffness); drive through the clutch lock-torque solve, brakes as friction torque, rolling resistance.
+- Tyre (`Tyre`): normalized combined slip s; force rises as s(2 - s) to the peak, then falls linearly to the sliding factor. Separate longitudinal and lateral friction, load sensitivity 0.08 (estimate), camber thrust as an equivalent slip (camber stiffness 0.9, estimate), crown radius 0.08 m. Slip angle peaks: front 6 deg, rear 3.5 deg (estimates; a stiffer rear keeps the bike yaw-stable at speed).
+- Lean: moments about the contact patch on the tyre crown, `I d2phi/dt2 = m g S - m ay H` with S = (h - c) sin(phi) + hang-off, H = c + (h - c) cos(phi). Hang-off 0.07 m at full lean (estimate). 45 deg needs about 0.98 g, 70 deg about 2.2 g, so 70 deg needs the slick allowance.
+- Suspension: fork and shock springs from a 1.9 / 2.0 Hz ride frequency, damping ratio 0.4, travel 0.12 / 0.13 m, anti-pitch 0.3 (estimates). Load transfer is the spring and damper moment plus the anti-pitch share, so the fork dives and the rear squats with a real lag. Wheelies and stoppies rotate about the contact patch once a wheel unloads.
+- Rider: lean command rate-limited to 90 deg/s; steer = the steady steer for the asked lean + yaw-rate feedback + slide feedback + a slow trim + a countersteer term (0.06 rad per rad of lean still to come). Lean assist caps the lean at 90% of the grip-limited side force (front and rear each carry their yaw-balance share) and picks the bike up when a tyre passes its peak. With lean assist the rider also never steers the front past 1.1x its peak slip angle, lets the steering trim go while the front slides, rolls the throttle back once the lean needs more than 95% of the side grip left, and has a save (game allowance): past the lean the grip can hold (+3 deg) the bike is eased back instead of tipping in, so an over-fast corner runs wide rather than lowsiding. Below 3 m/s a foot goes down.
+- Electronics: cornering ABS per wheel (slip target from the side slip in use; deceleration cap so the rear keeps 90% of what it needs for the turn; rear-lift mitigation), lean-sensitive traction control and wheelie control (cut through `RiderThrottleCut`), slipper clutch (5% of clutch capacity on overrun, estimate) and engine brake control (no engine braking with the rear past 0.6 combined slip). Lean assist also squeezes the brake lever more slowly when leaned over.
+- Crashes: front tuck (front past 1.6 combined slip for 0.25 s), rear slide-out (0.5 s), falling on the pegs, spinning out (40 deg side slip) = Lowside; throttle chopped during a power slide while leaned over 20 deg = Highside; Looped (wheelie past 75 deg); Endo (stoppie past 50 deg). A crashed state stops stepping.
+
+Checked (tests/BikeDynamicsTests): 600 quarter mile within 5% of the 1D run (12.3 vs 12.1 s), dead straight; 100-0 km/h in about 40 m; steady leans settle within 2.5 deg and their side acceleration matches the lean; countersteer at turn-in; street tyres capped near 50 deg, slicks hold 70 deg at over 2 g; grabbing the front brake mid-corner without ABS lowsides; trail braking with ABS does not; chopping a power slide with aids off highsides, with aids on it does not; runs are deterministic. The liter bikes run the quarter mile about 5% slower than the 1D model because traction control holds the launch.
+
+### Live riding (2026-12-19)
+
+`LiveSession` rides `BikeDynamics` on the track plane. Controls: `Steer` -1..1 asks for that share of the bike's maximum lean (negative = left); the client ramps it while A/D is held (2.5/s, back at 5/s). `Track.Project` finds the nearest centreline point (with the last position as a hint), so progress, laps, 60 ft and finish lines still count by distance along the centreline.
+
+- Surfaces by offset from the centreline: tarmac to Width/2, kerb 1 m (grip 0.9), then grass (grip 0.5, drag 0.04) or gravel on the outside of corners (grip 0.45, drag 0.2) out to RunOff (15 m), then the barrier (estimates). Drag is added to the tyres' rolling resistance (`RoadConditions.SurfaceDrag`). Widths: club 12 m, road course 14 m, oval and top-speed straight 16 m, drag strip 9 m (both lanes, wall 1 m out; the bike starts 2.24 m left, in lane 0).
+- A lap is invalid after 0.5 s with the bike's centre past the kerb, or after a crash.
+- Crash (any BikeDynamics crash, or reaching the barrier, which stops the bike dead): the bike slides at 6 m/s^2 on its side, the engine idles with the clutch in, and after 2 s it is put upright on the centreline where it fell, first gear, clutch coming out as at the start. The clock runs on.
+- Snapshots are packed as a flat list (`PACK_LAYOUT`) at 15 Hz. The client compares the server's pose at clock S with its own prediction at S minus the round trip (the server applies controls that much later) and moves a quarter of the gap onto the bike (`Nudge`), or all of it past 8 m or when only one side has crashed (`SetCrashed`).
+- Live records moved to `LiveRecords_v2`: times on the 1D model are not comparable.
+
+Checked (tests/LiveTests): a centreline lap with corner speeds planned at 75% of the 1D grip stays on the road with no crash, 10% slower than the 1D AI lap (the 1D AI corners on more grip than lean allows); A/D lean and turn the right way; flat out without turning goes off at the first corner into the barrier, then rides away 2 s later; track projection round-trips on every circuit; surfaces by offset; packed snapshots round-trip. A live step costs about 17 us in Lune (4 ms of server time per rider per second).
 
 ## Reference engine values
 
@@ -399,9 +443,10 @@ Things that look off and deserve calibration attention:
 - ECU maps are generated, not hand-editable cell by cell; the tune moves the whole spark map and the full-load lambda.
 - Thermal state is two lumps (no separate head/block, no coolant boiling or loss, no exhaust gas temperature); ambient is fixed at 25 °C.
 - Turbo: no compressor map, surge, turbine map or heat soak of the turbo; exhaust temperature from a fixed energy share; boost does not yet raise piston/rod stress (wear only from knock, rpm and heat).
-- Wear is deterministic and only from abuse; no normal service wear, no random failures.
+- Wear is deterministic: abuse plus service wear per crank turn (no random failures, no oil quality or service intervals, no run-in period). Only saved engines keep their mileage; the bench and presets start new every time.
 - Friction is one correlation on mean piston speed, not per component.
-- Cornering is a point mass on a friction circle: no yaw, slip angles, lateral load transfer or motorcycle lean; lanes do not interact; endurance has no fuel tank or pit stops.
+- The 1D runs (drag, circuits, endurance) still corner as a point mass on a friction circle; only `BikeDynamics` (live riding) has yaw, slip angles, lean and suspension, so the 1D AI corners faster than a live rider can. Lanes do not interact; endurance has no fuel tank or pit stops.
+- Bike dynamics are planar: no track banking or bumps, the fork and shock act only in pitch, no frame flex, weave or wobble, no gyroscopic moments (the rider model stands in for them), and the rider is an ideal controller with lean assist.
 - Not validated against measured dyno data.
 
 ## Tests

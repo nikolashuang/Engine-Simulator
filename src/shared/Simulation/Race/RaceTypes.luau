@@ -12,6 +12,7 @@ export type Entrant = {
     Vehicle: VehiclePartTypes.VehicleAssembly, -- Chassis, tyres, suspension, aero and gearing
     LaunchRpm: number, -- Launch control holds the engine here on the line
     ShiftRpm: number, -- Upshift point
+    Condition: EngineTypes.EngineCondition?, -- Worn parts of a used engine; nil = new
 }
 
 export type TimingSlip = {
@@ -48,6 +49,7 @@ export type LaneResult = {
     ClutchTemperature: number, -- K at the finish
     Shifts: number,
     Telemetry: { TelemetrySample },
+    EngineUse: EngineTypes.EngineUse?, -- Miles and wear this run put on the engine (nil if it never started)
 }
 
 export type RaceSettings = {

@@ -1,6 +1,7 @@
 --!strict
 
 local TestRunner = require("./TestRunner")
+local CarFixtures = require("./CarFixtures")
 local EngineTypes = require("../src/shared/Simulation/Engine/EngineTypes")
 local EngineAssembly = require("../src/shared/Simulation/Engine/EngineAssembly")
 local VehicleTypes = require("../src/shared/Simulation/Vehicle/VehicleTypes")
@@ -11,17 +12,23 @@ local GearingConfig = require("../src/shared/Vehicle/GearingConfig")
 local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
 local Units = require("../src/shared/Utilities/Units")
 
+-- Builds with the car family available too (tests/CarFixtures)
+local function Build(assembly: any, registry: any?): any
+    return EngineAssembly.Build(assembly, registry or CarFixtures.Registry)
+end
+
+
 local ExpectNear = TestRunner.ExpectNear
 local ExpectTrue = TestRunner.ExpectTrue
 local ExpectEqual = TestRunner.ExpectEqual
 
 local DT = VehicleSimulator.FIXED_DT
 
-local car = VehicleConfig.Hatchback
+local car = CarFixtures.Hatchback
 local bike = VehicleConfig.Supersport
 
 local function Engine(key: string): EngineTypes.EngineConfiguration
-    local result = EngineAssembly.Build((AssemblyConfig.Presets :: any)[key])
+    local result = Build(((CarFixtures.Presets :: any)[key] or (AssemblyConfig.Presets :: any)[key]))
     assert(result.Config, `{key} did not build`)
     return result.Config
 end
@@ -59,8 +66,8 @@ return function(test: TestRunner.TestContext)
     --GEARING--
 
     test.Case("every offered gearset and final drive is a valid gearbox", function()
-        for key, options in { Hatchback = GearingConfig.Hatchback, Supersport = GearingConfig.Supersport } do
-            local vehicle = (VehicleConfig :: any)[key]
+        for _, pair in { { CarFixtures.Hatchback, CarFixtures.HatchbackGearing }, { VehicleConfig.Supersport, GearingConfig.Supersport } } do
+            local vehicle, options = pair[1] :: any, pair[2] :: any
             for _, gearset in options.Gearsets do
                 for _, finalDrive in options.FinalDrives do
                     local geared = Drivetrain.WithGearing(vehicle, gearset.GearRatios, finalDrive.Ratio)
@@ -71,7 +78,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("stock gearing is one of the offered options", function()
-        local options = GearingConfig.Hatchback
+        local options = CarFixtures.HatchbackGearing
         ExpectEqual(options.Gearsets[GearingConfig.FindGearset(options, car.Drivetrain.GearRatios)].Id, "CAR_STOCK_6")
         ExpectEqual(options.FinalDrives[GearingConfig.FindFinalDrive(options, car.Drivetrain.FinalDriveRatio)].Id, "FD_4_10")
         local bikeOptions = GearingConfig.Supersport

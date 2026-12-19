@@ -4,18 +4,23 @@
 
 LIVE SESSION
 
-One player driving live: time trials on a circuit, a drag pass, or a top speed run. The player
-sends controls (throttle, brake, clutch, shifts, lane); the server steps this session at the fixed
-step and owns every time it reports. The client runs the same module with the same controls to
-predict what the server will say, then corrects towards the server's snapshots.
+One rider live: time trials on a circuit, a drag pass, or a top speed run. The player sends
+controls (throttle, brake, clutch, shifts, lean); the server steps this session at the fixed step
+and owns every time it reports. The client runs the same module with the same controls to predict
+what the server will say, then corrects towards the server's snapshots.
 
-The vehicle model is the one-dimensional VehicleSimulator along the track centreline, exactly as
-in CircuitRace, so a live lap and an AI lap obey the same physics. The lane is presentation only:
-a sideways offset from the centreline that the 3D view uses. Vehicles do not collide.
+The motorcycle moves on the map plane with BikeDynamics: A/D (or the stick) asks for a lean, the
+rider counter-steers into it, and the lean and the tyres decide the line. Progress is measured by
+projecting the bike onto the centreline, so laps still count by distance. AI races, roll races and
+the drag comparison keep the one-dimensional VehicleSimulator. Riders do not collide.
 
-Track limits: holding a corner past the tyres' grip (GripUsage above OFF_TRACK_GRIP for
-OFF_TRACK_TIME) means the vehicle has left the road; that lap still counts towards the session
-but cannot be a best lap or a record.
+Track surface: tarmac, then a kerb, then grass (gravel on the outside of corners) with less grip and
+more drag, then a barrier. Riding with the bike's centre past the kerb for OFF_TRACK_TIME makes the
+lap invalid (it still counts towards the session but cannot be a best lap or a record).
+
+Crashes: a lowside, highside, loop, endo or the barrier puts the bike down. It slides to a stop,
+and after CRASH_RESET_TIME it is put back upright on the centreline where it fell, in first gear
+with the clutch in. The clock keeps running and that lap is invalid.
 
 ]]------------------------------------------------------------------------------------------
 
@@ -25,8 +30,12 @@ local Track = require("./Track")
 local DragRace = require("./DragRace")
 local TrackConfig = require("../../Race/TrackConfig")
 local EngineTypes = require("../Engine/EngineTypes")
+local EngineSimulator = require("../Engine/EngineSimulator")
 local VehicleTypes = require("../Vehicle/VehicleTypes")
 local VehicleSimulator = require("../Vehicle/VehicleSimulator")
+local DynamicsTypes = require("../Dynamics/DynamicsTypes")
+local BikeSetup = require("../Dynamics/BikeSetup")
+local BikeDynamics = require("../Dynamics/BikeDynamics")
 
 type Entrant = RaceTypes.Entrant
 
@@ -42,7 +51,7 @@ export type LiveControls = {
     Clutch: number, -- Pedal 0 (released) to 1 (pressed)
     ShiftUps: number,
     ShiftDowns: number,
-    Steer: number, -- -1 (left) to 1 (right): moves the lane, presentation only
+    Steer: number, -- -1 (lean left) to 1 (lean right), a share of the bike's maximum lean
 }
 
 export type LiveSettings = {
@@ -59,27 +68,43 @@ export type LapRecord = {
 }
 
 export type LiveEvent = {
-    Kind: "Green" | "Lap" | "Finish" | "Fail",
+    Kind: "Green" | "Lap" | "Finish" | "Fail" | "Crash",
     Time: number, -- s since green
     Lap: LapRecord?,
-    Reason: string?,
+    Reason: string?, -- Fail: why; Crash: the kind (Lowside, Highside, Looped, Endo, Barrier)
 }
 
 -- What the server sends every snapshot (and the client uses for the HUD and the 3D view)
 export type LiveSnapshot = {
     Time: number, -- s since the session started (countdown included)
     Phase: LivePhase,
-    Distance: number, -- m since green (negative never; 0 on the grid)
+    Distance: number, -- m along the centreline since green (0 on the grid)
     Speed: number, -- m/s
     Rpm: number,
     Gear: number,
-    Lane: number, -- -1 to 1
     Lap: number, -- Lap being driven, from 1
     LapTime: number, -- s into the current lap
     LapValid: boolean,
     BestLap: number?,
     Throttle: number,
     Brake: number,
+    -- Pose on the map plane
+    X: number, -- m
+    Y: number,
+    Heading: number, -- rad, 0 = +X, counter-clockwise
+    Lean: number, -- rad, positive left (the bike's own lean, crashed: lying on its side)
+    HangOff: number, -- -1 (right) to 1 (left)
+    Pitch: number, -- rad on the suspension, nose down
+    Wheelie: number, -- rad, front up positive, rear up negative
+    SteerAngle: number, -- rad at the front wheel, positive left
+    FrontTravel: number, -- m of fork compression
+    RearTravel: number, -- m of shock compression (at the wheel)
+    FrontSpin: number, -- rad/s
+    RearSpin: number,
+    Offset: number, -- m from the centreline, positive left
+    Surface: TrackTypes.SurfaceKind,
+    Sliding: boolean, -- A tyre is past its grip (smoke, skid marks)
+    Crashed: boolean,
 }
 
 export type LiveSession = {
@@ -88,9 +113,11 @@ export type LiveSession = {
     Length: number, -- m: one lap, or the run distance for Drag and TopSpeed
     Vehicle: VehicleTypes.VehicleConfiguration,
     Engine: EngineTypes.EngineConfiguration,
+    Setup: DynamicsTypes.BikeSetup,
     LaunchRpm: number,
-    State: VehicleTypes.VehicleState,
-    Input: VehicleTypes.VehicleInput,
+    Bike: DynamicsTypes.BikeState,
+    State: VehicleTypes.VehicleState, -- The bike's powertrain (engine, clutch, gearbox; Distance = path ridden)
+    Input: DynamicsTypes.BikeInput,
     Road: VehicleTypes.RoadConditions,
     Controls: LiveControls,
     ShiftUpsSeen: number,
@@ -100,15 +127,20 @@ export type LiveSession = {
     Clock: number, -- s since the session started
     Accumulator: number, -- s carried between Advance calls
     Countdown: number, -- s left before green
-    LaunchStep: number, -- Steps since green (automatic launch)
-    StartTime: number, -- state.Time at green
-    StartDistance: number, -- state.Distance at green
-    Lane: number,
+    LaunchStep: number, -- Steps since the clutch started coming out (green, or back up after a crash)
+    StartTime: number, -- Bike.Time at green
+    Progress: number, -- m along the centreline since green
+    LapDistance: number, -- m along the lap where the bike is (projection hint)
+    StartLapDistance: number, -- LapDistance on the grid (straights)
+    Offset: number, -- m from the centreline, positive left
+    Surface: TrackTypes.SurfaceKind,
+    CrashTimer: number?, -- s until the bike is put back up; nil while riding
+    Crashes: number,
 
     LapTimes: { LapRecord },
     LapStart: number, -- s since green
     LapValid: boolean,
-    OffTrackTime: number, -- s spent past the grip limit in a row
+    OffTrackTime: number, -- s with the bike past the kerb in a row
     BestLap: number?,
     TopSpeed: number, -- m/s
     TrapEntry: { Distance: number, Time: number }?, -- Where the drag trap was entered
@@ -124,21 +156,27 @@ local LiveSession = {}
 LiveSession.COUNTDOWN = 3 -- s from spawning on the grid to green
 LiveSession.MAX_LAPS = 20
 LiveSession.MAX_LAP_TIME = 600 -- s; a lap slower than this ends the session
-LiveSession.OFF_TRACK_GRIP = 1.2 -- GripUsage above this has left the road
-LiveSession.OFF_TRACK_TIME = 0.3 -- s past OFF_TRACK_GRIP before the lap is invalid
-LiveSession.LANE_RATE = 1.2 -- Lane change per s at full steer
+LiveSession.OFF_TRACK_TIME = 0.5 -- s with the bike's centre past the kerb before the lap is invalid
+LiveSession.CRASH_RESET_TIME = 2 -- s from going down to being put back on the track
+LiveSession.CRASH_DECELERATION = 6 -- m/s^2 of a bike and rider sliding on their sides (estimate)
+LiveSession.CRASH_FALL_RATE = 6 -- rad/s the bike falls onto its side
 LiveSession.DRAG_DISTANCE = DragRace.QUARTER_MILE
+LiveSession.DRAG_LANE_OFFSET = 2.24 -- m left of the strip's centreline: the left lane
 LiveSession.TRAP_LENGTH = 20 -- m before the finish over which trap speed is averaged
 LiveSession.SIXTY_FEET = 60 * 0.3048 -- m
 LiveSession.TOP_SPEED_TRACK = "TOP_SPEED_STRAIGHT"
 LiveSession.MAX_STEPS_PER_ADVANCE = VehicleSimulator.MAX_STEPS_PER_ADVANCE
 
+-- Both lanes of the strip, walled in a metre past the tarmac
 local STRAIGHT_DRAG: TrackTypes.TrackDefinition = {
     Id = "DRAG_STRIP",
     Name = "Drag strip",
     Kind = "Straight",
     DefaultLaps = 1,
     Segments = { { Length = DragRace.QUARTER_MILE + 200 } },
+    Width = 9,
+    KerbWidth = 0,
+    RunOff = 1,
 }
 
 function LiveSession.NewControls(): LiveControls
@@ -158,6 +196,12 @@ function LiveSession.GetTrack(settings: LiveSettings): TrackTypes.Track?
     return Track.Build(definition)
 end
 
+-- Where the bike starts: distance along the track and offset (positive left)
+function LiveSession.GetGrid(settings: LiveSettings): (number, number)
+    if settings.Mode == "Drag" then return 0, LiveSession.DRAG_LANE_OFFSET end
+    return 0, 0
+end
+
 -- Ready on the grid: engine running, first gear, pedal in, on launch control. Nil and the reason
 -- when the build cannot start.
 function LiveSession.New(entrant: Entrant, settings: LiveSettings): (LiveSession?, string?)
@@ -168,9 +212,19 @@ function LiveSession.New(entrant: Entrant, settings: LiveSettings): (LiveSession
     if not prepared then return nil, problem or "The vehicle could not start." end
 
     local length = if settings.Mode == "Drag" then LiveSession.DRAG_DISTANCE else track.Length
-    local road: VehicleTypes.RoadConditions = { CornerRadius = 0, SurfaceFriction = 1 }
-    prepared.Input.Road = road
-    local state = prepared.State
+    local road: VehicleTypes.RoadConditions = { SurfaceFriction = 1, SurfaceDrag = 0 }
+    local setup = BikeSetup.FromVehicle(prepared.Vehicle)
+    local bike = BikeDynamics.NewState(prepared.State)
+    local gridDistance, gridOffset = LiveSession.GetGrid(settings)
+    local x, y, heading = Track.GetPoint(track, gridDistance, gridOffset)
+    BikeDynamics.Place(bike, x, y, heading)
+
+    local input = BikeDynamics.NewInput()
+    for key, value in prepared.Input :: any do
+        (input :: any)[key] = value
+    end
+    input.LeanTarget = 0
+    input.Road = road
 
     return {
         Settings = settings,
@@ -178,9 +232,11 @@ function LiveSession.New(entrant: Entrant, settings: LiveSettings): (LiveSession
         Length = length,
         Vehicle = prepared.Vehicle,
         Engine = prepared.Engine,
+        Setup = setup,
         LaunchRpm = prepared.LaunchRpm,
-        State = state,
-        Input = prepared.Input,
+        Bike = bike,
+        State = bike.Powertrain,
+        Input = input,
         Road = road,
         Controls = LiveSession.NewControls(),
         ShiftUpsSeen = 0,
@@ -191,9 +247,14 @@ function LiveSession.New(entrant: Entrant, settings: LiveSettings): (LiveSession
         Accumulator = 0,
         Countdown = LiveSession.COUNTDOWN,
         LaunchStep = 0,
-        StartTime = state.Time,
-        StartDistance = state.Distance,
-        Lane = 0,
+        StartTime = bike.Time,
+        Progress = 0,
+        LapDistance = gridDistance,
+        StartLapDistance = gridDistance,
+        Offset = gridOffset,
+        Surface = "Tarmac",
+        CrashTimer = nil,
+        Crashes = 0,
 
         LapTimes = {},
         LapStart = 0,
@@ -216,11 +277,7 @@ function LiveSession.SetControls(session: LiveSession, controls: LiveControls)
 end
 
 local function Elapsed(session: LiveSession): number
-    return session.State.Time - session.StartTime
-end
-
-local function Travelled(session: LiveSession): number
-    return session.State.Distance - session.StartDistance
+    return session.Bike.Time - session.StartTime
 end
 
 local function Finish(session: LiveSession, time: number)
@@ -285,16 +342,15 @@ local function StepCountdown(session: LiveSession, dt: number)
     input.ClutchPedal = 1
     input.Brake = 1
     input.Throttle = controls.Throttle
+    input.LeanTarget = 0
     input.IgnitionOn = state.Engine.Rpm < session.LaunchRpm
-    session.Road.CornerRadius = 0
-    VehicleSimulator.Step(session.Vehicle, session.Engine, state, input, dt)
+    BikeDynamics.Step(session.Vehicle, session.Setup, session.Engine, session.Bike, input, dt)
     input.IgnitionOn = true
 
     session.Countdown -= dt
     if session.Countdown <= 1e-9 then
         session.Phase = "Running"
-        session.StartTime = state.Time
-        session.StartDistance = state.Distance
+        session.StartTime = session.Bike.Time
         session.LapStart = 0
         table.insert(session.Events, { Kind = "Green", Time = 0 })
     end
@@ -308,6 +364,7 @@ local function SetDriveInputs(session: LiveSession)
     session.LaunchStep += 1
     input.Throttle = controls.Throttle
     input.Brake = controls.Brake
+    input.LeanTarget = -math.clamp(controls.Steer, -1, 1) * session.Setup.MaxLean
     if mode == "Manual" then
         input.ClutchPedal = VehicleSimulator.GetPedalForMode(mode, controls.Clutch)
         return
@@ -320,8 +377,29 @@ local function SetDriveInputs(session: LiveSession)
     input.ClutchPedal = if pedal > 0 then pedal else nil
 end
 
+-- Where the bike is on the track now: progress along the centreline, offset and surface
+local function Locate(session: LiveSession)
+    local track = session.Track
+    local bike = session.Bike
+    local point = Track.Project(track, bike.X, bike.Y, session.LapDistance)
+    local delta = point.Distance - session.LapDistance
+    if track.Kind == "Circuit" then
+        delta = (delta + track.Length / 2) % track.Length - track.Length / 2
+    end
+    session.Progress += delta
+    session.LapDistance = point.Distance
+    session.Offset = point.Offset
+    session.Surface = Track.GetSurface(track, point.Segment, point.Offset)
+end
+
+local function SetSurface(session: LiveSession)
+    local surface = Track.SURFACES[session.Surface]
+    session.Road.SurfaceFriction = surface.Friction
+    session.Road.SurfaceDrag = surface.Drag
+end
+
 local function CheckLapLine(session: LiveSession, previousDistance: number, previousTime: number)
-    local distance = Travelled(session)
+    local distance = session.Progress
     local time = Elapsed(session)
     local mode = session.Settings.Mode
 
@@ -357,23 +435,94 @@ local function CheckLapLine(session: LiveSession, previousDistance: number, prev
     if #session.LapTimes >= session.Settings.Laps then Finish(session, crossTime) end
 end
 
+-- Down: the bike slides to a stop on its side (a barrier stops it dead) and the engine idles
+local function StepCrashed(session: LiveSession, dt: number)
+    local bike = session.Bike
+    local powertrain = session.State
+    BikeDynamics.Step(session.Vehicle, session.Setup, session.Engine, bike, session.Input, dt) -- clock only
+
+    local speed = math.sqrt(bike.VelocityX ^ 2 + bike.VelocityY ^ 2)
+    local slowed = math.max(speed - LiveSession.CRASH_DECELERATION * dt, 0)
+    local scale = if speed > 1e-6 then slowed / speed else 0
+    bike.VelocityX *= scale
+    bike.VelocityY *= scale
+    local cosine, sine = math.cos(bike.Heading), math.sin(bike.Heading)
+    bike.X += (bike.VelocityX * cosine - bike.VelocityY * sine) * dt
+    bike.Y += (bike.VelocityX * sine + bike.VelocityY * cosine) * dt
+    bike.YawRate *= math.max(1 - 3 * dt, 0)
+    bike.Heading += bike.YawRate * dt
+    local side = if bike.Lean ~= 0 then math.sign(bike.Lean) else 1
+    bike.Lean = side * math.min(math.abs(bike.Lean) + LiveSession.CRASH_FALL_RATE * dt, math.pi / 2)
+    bike.Wheelie *= math.max(1 - 4 * dt, 0)
+    bike.Front.AngularVelocity *= math.max(1 - 2 * dt, 0)
+    bike.Rear.AngularVelocity *= math.max(1 - 2 * dt, 0)
+    powertrain.Speed = slowed
+    powertrain.Distance += slowed * dt
+    powertrain.Time += dt
+
+    -- Tip-over: the clutch is in and the engine drops to idle
+    EngineSimulator.Step(session.Engine, powertrain.Engine, {
+        Throttle = 0,
+        IgnitionOn = true,
+        StarterEngaged = false,
+        LoadTorque = 0,
+        CoolingAirSpeed = 0,
+        RadiatorConductance = session.Vehicle.RadiatorConductance,
+    }, dt)
+
+    session.CrashTimer = (session.CrashTimer :: number) - dt
+    if (session.CrashTimer :: number) > 1e-9 then return end
+
+    -- Back up on the centreline where it went down, first gear, the clutch comes out again
+    session.CrashTimer = nil
+    local track = session.Track
+    local distance = session.LapDistance
+    local x, y, heading = Track.GetPoint(track, distance, 0)
+    BikeDynamics.Respawn(bike, x, y, heading)
+    powertrain.Gear = 1
+    powertrain.TargetGear = 1
+    powertrain.ShiftTimer = 0
+    powertrain.ShiftElapsed = 0
+    powertrain.ClutchHeld = false
+    powertrain.ClutchLaunch = 0
+    powertrain.RiderThrottleCut = 0
+    session.LaunchStep = 0
+    session.Offset = 0
+    session.Surface = "Tarmac"
+end
+
 local function StepRunning(session: LiveSession, dt: number)
     local state = session.State
-    local controls = session.Controls
-
-    ApplyShifts(session)
-    SetDriveInputs(session)
-    local distance = Travelled(session)
-    session.Road.CornerRadius = Track.GetRadius(session.Track, distance) or 0
-
-    local previousDistance = distance
+    local bike = session.Bike
+    local previousDistance = session.Progress
     local previousTime = Elapsed(session)
-    VehicleSimulator.Step(session.Vehicle, session.Engine, state, session.Input, dt)
 
-    session.Lane = math.clamp(session.Lane + math.clamp(controls.Steer, -1, 1) * LiveSession.LANE_RATE * dt, -1, 1)
+    if session.CrashTimer then
+        StepCrashed(session, dt)
+        Locate(session)
+    else
+        ApplyShifts(session)
+        SetDriveInputs(session)
+        SetSurface(session)
+        BikeDynamics.Step(session.Vehicle, session.Setup, session.Engine, bike, session.Input, dt)
+        Locate(session)
+        if session.Surface == "Barrier" and not bike.Crash then
+            bike.Crash = "Barrier"
+            bike.VelocityX = 0
+            bike.VelocityY = 0
+            bike.YawRate = 0
+        end
+        if bike.Crash then
+            session.CrashTimer = LiveSession.CRASH_RESET_TIME
+            session.Crashes += 1
+            session.LapValid = false
+            table.insert(session.Events, { Kind = "Crash", Time = Elapsed(session), Reason = bike.Crash })
+        end
+    end
     session.TopSpeed = math.max(session.TopSpeed, state.Speed)
 
-    if state.GripUsage > LiveSession.OFF_TRACK_GRIP then
+    local offRoad = math.abs(session.Offset) > session.Track.Width / 2 + session.Track.KerbWidth
+    if offRoad then
         session.OffTrackTime += dt
         if session.OffTrackTime >= LiveSession.OFF_TRACK_TIME then session.LapValid = false end
     else
@@ -382,7 +531,7 @@ local function StepRunning(session: LiveSession, dt: number)
 
     if session.Settings.Mode == "Drag" then
         local trapStart = session.Length - LiveSession.TRAP_LENGTH
-        local now = Travelled(session)
+        local now = session.Progress
         if now >= trapStart and not session.TrapEntry then
             session.TrapEntry = { Distance = now, Time = Elapsed(session) }
         end
@@ -443,33 +592,129 @@ end
 
 function LiveSession.GetSnapshot(session: LiveSession): LiveSnapshot
     local state = session.State
+    local bike = session.Bike
     local running = session.Phase ~= "Countdown"
-    local distance = if running then Travelled(session) else 0
     local time = if running then Elapsed(session) else 0
     return {
         Time = session.Clock,
         Phase = session.Phase,
-        Distance = distance,
+        Distance = if running then session.Progress else 0,
         Speed = state.Speed,
         Rpm = state.Engine.Rpm,
         Gear = state.Gear,
-        Lane = session.Lane,
         Lap = math.min(#session.LapTimes + 1, session.Settings.Laps),
         LapTime = if session.Phase == "Finished" then 0 else time - session.LapStart,
         LapValid = session.LapValid,
         BestLap = session.BestLap,
         Throttle = session.Input.Throttle,
         Brake = session.Input.Brake,
+        X = bike.X,
+        Y = bike.Y,
+        Heading = bike.Heading,
+        Lean = bike.Lean,
+        HangOff = bike.HangOff,
+        Pitch = bike.Pitch,
+        Wheelie = bike.Wheelie,
+        SteerAngle = bike.SteerAngle,
+        FrontTravel = bike.Front.Compression,
+        RearTravel = bike.Rear.Compression,
+        FrontSpin = bike.Front.AngularVelocity,
+        RearSpin = bike.Rear.AngularVelocity,
+        Offset = session.Offset,
+        Surface = session.Surface,
+        Sliding = bike.Front.Sliding or bike.Rear.Sliding,
+        Crashed = session.CrashTimer ~= nil,
     }
 end
 
--- Map position along the centreline with the lane offset: x, y (m) and heading (rad, 0 = +X).
--- halfWidth is how far the lane may move from the centreline.
-function LiveSession.GetPose(track: TrackTypes.Track, distance: number, lane: number, halfWidth: number): (number, number, number)
-    local x, y, heading = Track.GetPosition(track, distance)
-    local offset = math.clamp(lane, -1, 1) * halfWidth
-    -- +lane is to the driver's right
-    return x + math.sin(heading) * offset, y - math.cos(heading) * offset, heading
+-- Snapshots go to every client several times a second, so they travel as a flat list of rounded
+-- numbers. PACK_LAYOUT is the order; UnpackSnapshot reads it back (missing values read as 0).
+LiveSession.PACK_LAYOUT = table.freeze({
+    "Time", "Distance", "Speed", "Rpm", "Gear", "Phase", "Throttle", "Brake",
+    "X", "Y", "Heading", "Lean", "HangOff", "Pitch", "Wheelie", "SteerAngle",
+    "FrontTravel", "RearTravel", "FrontSpin", "RearSpin", "Offset", "Sliding", "Crashed",
+})
+local PACK_PRECISION: { [string]: number } = {
+    Time = 1000, Distance = 100, Speed = 100, Rpm = 1, Throttle = 100, Brake = 100,
+    X = 1000, Y = 1000, Heading = 10000, Lean = 10000, HangOff = 100, Pitch = 10000, Wheelie = 10000,
+    SteerAngle = 10000, FrontTravel = 10000, RearTravel = 10000, FrontSpin = 10, RearSpin = 10, Offset = 100,
+}
+local PHASES: { LivePhase } = { "Countdown", "Running", "Finished" }
+
+function LiveSession.PackSnapshot(snapshot: LiveSnapshot): { number }
+    local packed = table.create(#LiveSession.PACK_LAYOUT)
+    for index, key in LiveSession.PACK_LAYOUT do
+        local value: any = (snapshot :: any)[key]
+        if key == "Phase" then
+            value = table.find(PHASES, value) or 1
+        elseif type(value) == "boolean" then
+            value = if value then 1 else 0
+        else
+            local precision = PACK_PRECISION[key]
+            value = if precision then math.floor(value * precision + 0.5) / precision else value
+        end
+        packed[index] = value
+    end
+    return packed
+end
+
+-- The fields of a packed snapshot (what other riders' bikes and the prediction need)
+export type PackedPose = {
+    Time: number, Distance: number, Speed: number, Rpm: number, Gear: number, Phase: LivePhase,
+    Throttle: number, Brake: number, X: number, Y: number, Heading: number, Lean: number, HangOff: number,
+    Pitch: number, Wheelie: number, SteerAngle: number, FrontTravel: number, RearTravel: number,
+    FrontSpin: number, RearSpin: number, Offset: number, Sliding: boolean, Crashed: boolean,
+}
+
+-- Nil when the list is not a packed snapshot
+function LiveSession.UnpackSnapshot(packed: any): PackedPose?
+    if type(packed) ~= "table" then return nil end
+    local pose: any = {}
+    for index, key in LiveSession.PACK_LAYOUT do
+        local value = packed[index]
+        if type(value) ~= "number" or value ~= value then value = 0 end
+        if key == "Phase" then
+            pose.Phase = PHASES[value] or "Countdown"
+        elseif key == "Sliding" or key == "Crashed" then
+            pose[key] = value == 1
+        else
+            pose[key] = value
+        end
+    end
+    return pose :: PackedPose
+end
+
+-- Client prediction: moves the predicted bike by a correction (the server's pose minus what the
+-- prediction had at the same moment): position, heading, lean and forward speed. Progress is
+-- measured again from the new position.
+function LiveSession.Nudge(session: LiveSession, dx: number, dy: number, dHeading: number, dLean: number, dSpeed: number)
+    local bike = session.Bike
+    bike.X += dx
+    bike.Y += dy
+    bike.Heading += dHeading
+    if not session.CrashTimer then
+        bike.Lean = math.clamp(bike.Lean + dLean, -session.Setup.MaxLean, session.Setup.MaxLean)
+        bike.LeanCommand += dLean
+        local speed = math.max(bike.VelocityX + dSpeed, 0)
+        local change = speed - bike.VelocityX
+        bike.VelocityX = speed
+        bike.Front.AngularVelocity += change / session.Setup.WheelRadius
+        bike.Rear.AngularVelocity += change / session.Setup.WheelRadius
+        session.State.Speed = speed
+    end
+    Locate(session)
+end
+
+-- Client prediction: the server says the bike is down (or back up) and the prediction disagrees
+function LiveSession.SetCrashed(session: LiveSession, crashed: boolean)
+    if session.Phase ~= "Running" or crashed == (session.CrashTimer ~= nil) then return end
+    if crashed then
+        session.Bike.Crash = session.Bike.Crash or "Lowside"
+        session.CrashTimer = LiveSession.CRASH_RESET_TIME
+        session.LapValid = false
+    else
+        session.CrashTimer = 1e-9 -- Puts it back up on the next step
+    end
 end
 
 return LiveSession

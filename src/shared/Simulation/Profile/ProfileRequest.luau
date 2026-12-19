@@ -20,7 +20,7 @@ export type Result = {
 local ProfileRequest = {}
 
 ProfileRequest.MIN_INTERVAL = 0.25 -- s between requests per player
-ProfileRequest.ACTIONS = table.freeze({ "Get", "SaveEngine", "DeleteEngine", "SaveVehicle", "DeleteVehicle", "SetActive" })
+ProfileRequest.ACTIONS = table.freeze({ "Get", "SaveEngine", "DeleteEngine", "RebuildEngine", "SaveVehicle", "DeleteVehicle", "SetActive" })
 
 function ProfileRequest.NewSession(): Session
     return { LastRequestTime = -math.huge }
@@ -47,6 +47,8 @@ function ProfileRequest.Handle(session: Session, profile: Profile, raw: any, now
         return Done(profile, PlayerProfile.SaveEngine(profile, raw.Slot, raw.Engine))
     elseif action == "DeleteEngine" then
         return Done(profile, PlayerProfile.DeleteEngine(profile, raw.Slot))
+    elseif action == "RebuildEngine" then
+        return Done(profile, PlayerProfile.RebuildEngine(profile, raw.Slot, raw.Kind))
     elseif action == "SaveVehicle" then
         return Done(profile, PlayerProfile.SaveVehicle(profile, raw.Slot, raw.Vehicle))
     elseif action == "DeleteVehicle" then

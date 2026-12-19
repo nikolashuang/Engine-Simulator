@@ -9,6 +9,8 @@ local DragRace = require("../src/shared/Simulation/Race/DragRace")
 local DragRequest = require("../src/shared/Simulation/Race/DragRequest")
 local RaceTypes = require("../src/shared/Simulation/Race/RaceTypes")
 local VehicleSimulator = require("../src/shared/Simulation/Vehicle/VehicleSimulator")
+local Track = require("../src/shared/Simulation/Race/Track")
+local TrackConfig = require("../src/shared/Race/TrackConfig")
 local AssemblyConfig = require("../src/shared/Engine/AssemblyConfig")
 local VehicleAssemblyConfig = require("../src/shared/Vehicle/VehicleAssemblyConfig")
 
@@ -36,12 +38,33 @@ local function StepSeconds(session: LiveSession.LiveSession, seconds: number)
     end
 end
 
--- A "player" that drives like the AI: RaceDriver decides pedals and shifts, sent as controls
-local function DriveLikeAi(session: LiveSession.LiveSession, maxSeconds: number)
-    local profile = RaceDriver.BuildProfile(session.Vehicle, session.Track)
+local GRAVITY = 9.80665
+
+-- Lean that follows the centreline: aim at a point ahead (pure pursuit) and lean for the turn
+-- that reaches it
+local function SteerAlongLine(session: LiveSession.LiveSession, aimOffset: number?): number
+    local bike = session.Bike
+    local speed = math.max(bike.VelocityX, 1)
+    local lookAhead = math.max(8, speed * 0.7)
+    local x, y = Track.GetPoint(session.Track, session.LapDistance + lookAhead, aimOffset or 0)
+    local angle = math.atan2(y - bike.Y, x - bike.X) - bike.Heading
+    angle = (angle + math.pi) % (2 * math.pi) - math.pi
+    local lateral = 2 * speed * speed * math.sin(angle) / lookAhead
+    local lean = math.atan(lateral / GRAVITY)
+    return math.clamp(-lean / session.Setup.MaxLean, -1, 1)
+end
+
+-- A "player" that rides like the AI: RaceDriver decides pedals and shifts, sent as controls, and
+-- the lean follows the centreline
+-- RaceDriver plans corner speeds with the one-dimensional grip, which is more than a leaned bike
+-- with lean assist holds, so the test rider plans with this share of it
+local RIDER_GRIP = 0.75
+
+local function DriveLikeAi(session: LiveSession.LiveSession, maxSeconds: number, speedShare: number?)
+    local profile = RaceDriver.BuildProfile(session.Vehicle, session.Track, RIDER_GRIP)
     local scratch = VehicleSimulator.NewInput()
     local controls = LiveSession.NewControls()
-    local shiftRpm = select(2, DragRace.GetLaunchPoints(Entrant("Stock", "Hatchback"), session.Engine))
+    local shiftRpm = select(2, DragRace.GetLaunchPoints(Entrant("Bike", "Supersport"), session.Engine))
     local steps = 0
     while session.Phase ~= "Finished" and steps < maxSeconds / VehicleSimulator.FIXED_DT do
         steps += 1
@@ -49,7 +72,7 @@ local function DriveLikeAi(session: LiveSession.LiveSession, maxSeconds: number)
             controls.Throttle = 1
         else
             local snapshot = LiveSession.GetSnapshot(session)
-            local target = RaceDriver.GetTarget(profile, snapshot.Distance, session.State.Speed)
+            local target = RaceDriver.GetTarget(profile, snapshot.Distance, session.State.Speed) * (speedShare or 1)
             -- RaceDriver shifts the state itself; take the gear it wanted and send it as a counter instead
             local gear = session.State.Gear
             local probe = table.clone(session.State)
@@ -58,6 +81,7 @@ local function DriveLikeAi(session: LiveSession.LiveSession, maxSeconds: number)
             if probe.TargetGear < gear and probe.ShiftTimer > 0 and session.State.ShiftTimer <= 0 then controls.ShiftDowns += 1 end
             controls.Throttle = scratch.Throttle
             controls.Brake = scratch.Brake
+            controls.Steer = SteerAlongLine(session)
         end
         LiveSession.SetControls(session, table.clone(controls))
         LiveSession.Step(session)
@@ -66,7 +90,7 @@ end
 
 return function(test: TestRunner.TestContext)
     test.Case("countdown: held on the line on launch control, green after COUNTDOWN", function()
-        local session = New(Entrant("Stock", "Hatchback"), Settings("TimeTrial"))
+        local session = New(Entrant("Bike", "Supersport"), Settings("TimeTrial"))
         local controls = LiveSession.NewControls()
         controls.Throttle = 1
         LiveSession.SetControls(session, controls)
@@ -81,39 +105,75 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(#LiveSession.TakeEvents(session), 0, "events are taken once")
     end)
 
-    test.Case("a live lap driven like the AI matches the AI's own lap within 3%", function()
-        local entrant = Entrant("Stock", "Hatchback")
+    test.Case("a live lap ridden on the centreline stays on the road, close to the AI's lap", function()
+        local entrant = Entrant("Bike", "Supersport")
         local session = New(entrant, Settings("TimeTrial"))
         DriveLikeAi(session, 400)
         ExpectEqual(session.Phase, "Finished")
         ExpectEqual(session.Failure, nil)
+        ExpectEqual(session.Crashes, 0)
         ExpectEqual(#session.LapTimes, 1)
         local lap = session.LapTimes[1]
-        ExpectTrue(lap.Valid, "the AI's line stays on the road")
+        ExpectTrue(lap.Valid, "the line stays on the road")
         ExpectEqual(session.BestLap, lap.Time)
 
+        -- The 1D AI corners on more grip than lean allows, so the live lap is a little slower
         local race = CircuitRace.Run({ entrant }, { TrackId = "CLUB_CIRCUIT", Laps = 1, MaxLapTime = 300 }) :: CircuitRace.CircuitResult
         local aiLap = race.Lanes[1].LapTimes[1]
-        ExpectTrue(math.abs(lap.Time - aiLap) / aiLap < 0.03, `live {lap.Time} vs AI {aiLap}`)
+        ExpectTrue(lap.Time > aiLap * 0.97 and lap.Time < aiLap * 1.15, `live {lap.Time} vs AI {aiLap}`)
     end)
 
-    test.Case("flat out into the first corner leaves the road: that lap cannot be a best lap", function()
-        local session = New(Entrant("Turbo", "Coupe"), Settings("TimeTrial", "Automatic"))
+    test.Case("leaning: Steer left leans left and turns left, Steer right the other way", function()
+        for _, steer in { -1, 1 } do
+            local session = New(Entrant("Bike", "Supersport"), Settings("TopSpeed", "Automatic"))
+            local controls = LiveSession.NewControls()
+            controls.Throttle = 0.6
+            LiveSession.SetControls(session, table.clone(controls))
+            StepSeconds(session, LiveSession.COUNTDOWN + 4)
+            controls.Throttle = 0.3
+            controls.Steer = steer * 0.4
+            LiveSession.SetControls(session, table.clone(controls))
+            StepSeconds(session, 1.5)
+            ExpectTrue(session.Bike.Lean * -steer > math.rad(10), `lean {math.deg(session.Bike.Lean)} for steer {steer}`)
+            ExpectTrue(session.Bike.Heading * -steer > 0.05, `heading {session.Bike.Heading} for steer {steer}`)
+            ExpectTrue(session.Offset * -steer > 0, "moved to that side")
+            ExpectEqual(session.Crashes, 0)
+        end
+    end)
+
+    test.Case("flat out without turning: off the road at the first corner, down at the barrier, back up after 2 s", function()
+        local session = New(Entrant("LiterCP4", "Superbike"), Settings("TimeTrial", "Automatic"))
         local controls = LiveSession.NewControls()
         controls.Throttle = 1
         LiveSession.SetControls(session, controls)
-        local cornerStart = session.Track.Segments[2].Start
+        local crash = nil
         local seconds = 0
-        while LiveSession.GetSnapshot(session).Distance < cornerStart + 30 and seconds < 120 do
-            StepSeconds(session, 0.1)
-            seconds += 0.1
+        while not crash and seconds < 60 do
+            StepSeconds(session, 0.05)
+            seconds += 0.05
+            for _, event in LiveSession.TakeEvents(session) do
+                if event.Kind == "Crash" then crash = event end
+            end
         end
-        ExpectTrue(not session.LapValid, "off the road")
-        ExpectTrue(session.State.Gear > 1, "the automatic gearbox upshifted")
+        ExpectTrue(crash ~= nil, "crashed")
+        ExpectEqual((crash :: any).Reason, "Barrier")
+        ExpectTrue(not session.LapValid, "that lap cannot count")
+        ExpectTrue(session.State.Gear > 1, "the automatic gearbox upshifted on the way")
+        ExpectTrue(LiveSession.GetSnapshot(session).Crashed)
+
+        StepSeconds(session, LiveSession.CRASH_RESET_TIME + 0.05)
+        local snapshot = LiveSession.GetSnapshot(session)
+        ExpectEqual(snapshot.Crashed, false)
+        ExpectEqual(session.Bike.Crash, nil)
+        ExpectNear(session.Offset, 0, 0.5, "back on the centreline")
+        ExpectEqual(session.State.Gear, 1)
+        ExpectTrue(session.Phase == "Running", "the session goes on")
+        StepSeconds(session, 3)
+        ExpectTrue(session.State.Speed > 5, "and rides away")
     end)
 
     test.Case("shift counters: a repeated packet shifts once; Manual refuses without the clutch", function()
-        local session = New(Entrant("Stock", "Hatchback"), Settings("TimeTrial", "Sequential"))
+        local session = New(Entrant("Bike", "Supersport"), Settings("TimeTrial", "Sequential"))
         StepSeconds(session, LiveSession.COUNTDOWN + 0.05)
         local controls = LiveSession.NewControls()
         controls.Throttle = 1
@@ -127,7 +187,7 @@ return function(test: TestRunner.TestContext)
         StepSeconds(session, 0.5)
         ExpectEqual(session.State.Gear, gear + 1)
 
-        local manual = New(Entrant("Stock", "Hatchback"), Settings("TimeTrial", "Manual"))
+        local manual = New(Entrant("Bike", "Supersport"), Settings("TimeTrial", "Manual"))
         StepSeconds(manual, LiveSession.COUNTDOWN + 0.05)
         local manualControls = LiveSession.NewControls()
         manualControls.Throttle = 0.6
@@ -146,7 +206,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("drag pass: finishes at the quarter mile with 60 ft and trap speed, close to the drag race", function()
-        local entrant = Entrant("Stock", "Hatchback")
+        local entrant = Entrant("Bike", "Supersport")
         local session = New(entrant, Settings("Drag", "Automatic"))
         local controls = LiveSession.NewControls()
         controls.Throttle = 1
@@ -162,7 +222,7 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("Advance runs whole fixed steps, carries the rest and caps a hitch", function()
-        local session = New(Entrant("Stock", "Hatchback"), Settings("TimeTrial"))
+        local session = New(Entrant("Bike", "Supersport"), Settings("TimeTrial"))
         local dt = VehicleSimulator.FIXED_DT
         ExpectEqual(LiveSession.Advance(session, dt * 2.5), 2)
         ExpectEqual(LiveSession.Advance(session, dt * 0.5), 1)
@@ -170,16 +230,64 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(session.Accumulator, 0)
     end)
 
-    test.Case("pose: a positive lane is to the driver's right", function()
-        local session = New(Entrant("Stock", "Hatchback"), Settings("TimeTrial"))
-        local x, y, heading = LiveSession.GetPose(session.Track, 10, 1, 4)
+    test.Case("track: projecting a point gives back its distance and offset; surfaces by offset", function()
+        for _, id in TrackConfig.CIRCUIT_ORDER do
+            local track = Track.Build(TrackConfig.Get(id) :: any)
+            for distance = 5, track.Length - 5, 37 do
+                for _, offset in { -9, -2, 0, 3.5, 11 } do
+                    local x, y = Track.GetPoint(track, distance, offset)
+                    local point = Track.Project(track, x, y, distance)
+                    ExpectNear(point.Distance, distance, 1e-6, `{id} at {distance}`)
+                    ExpectNear(point.Offset, offset, 1e-6, `{id} offset at {distance}`)
+                end
+            end
+        end
+        local track = Track.Build(TrackConfig.Get("CLUB_CIRCUIT") :: any)
+        local straight = track.Segments[1]
+        local corner = track.Segments[2] -- a left turn
+        ExpectEqual(Track.GetSurface(track, straight, 5.9), "Tarmac")
+        ExpectEqual(Track.GetSurface(track, straight, -6.5), "Kerb")
+        ExpectEqual(Track.GetSurface(track, straight, 10), "Grass")
+        ExpectEqual(Track.GetSurface(track, corner, -10), "Gravel", "outside of a left turn")
+        ExpectEqual(Track.GetSurface(track, corner, 10), "Grass", "inside")
+        ExpectEqual(Track.GetSurface(track, straight, 6 + track.RunOff + 0.1), "Barrier")
+        local x, y, heading = Track.GetPoint(track, 10, 4)
         ExpectNear(x, 10, 1e-9)
-        ExpectNear(y, -4, 1e-9)
+        ExpectNear(y, 4, 1e-9, "positive offset is to the left")
         ExpectNear(heading, 0, 1e-9)
     end)
 
+    test.Case("snapshots pack into a flat list and back; a nudge moves the predicted bike", function()
+        local session = New(Entrant("Bike", "Supersport"), Settings("TimeTrial"))
+        local controls = LiveSession.NewControls()
+        controls.Throttle = 0.5
+        LiveSession.SetControls(session, controls)
+        StepSeconds(session, LiveSession.COUNTDOWN + 2)
+        local snapshot = LiveSession.GetSnapshot(session)
+        local packed = LiveSession.PackSnapshot(snapshot)
+        ExpectEqual(#packed, #LiveSession.PACK_LAYOUT)
+        local pose = LiveSession.UnpackSnapshot(packed) :: LiveSession.PackedPose
+        ExpectEqual(pose.Phase, "Running")
+        ExpectEqual(pose.Gear, snapshot.Gear)
+        ExpectNear(pose.X, snapshot.X, 1e-3)
+        ExpectNear(pose.Speed, snapshot.Speed, 0.01)
+        ExpectEqual(pose.Crashed, false)
+        ExpectEqual(LiveSession.UnpackSnapshot("nope"), nil)
+        ExpectEqual((LiveSession.UnpackSnapshot({}) :: any).Phase, "Countdown", "missing values read as defaults")
+
+        local before = session.Progress
+        LiveSession.Nudge(session, 2, 0, 0, 0, 1)
+        ExpectNear(session.Progress, before + 2, 1e-6, "progress follows the new position")
+        ExpectNear(session.Bike.VelocityX, snapshot.Speed + 1, 1e-6)
+        LiveSession.SetCrashed(session, true)
+        ExpectTrue(LiveSession.GetSnapshot(session).Crashed)
+        LiveSession.SetCrashed(session, false)
+        LiveSession.Step(session)
+        ExpectEqual(LiveSession.GetSnapshot(session).Crashed, false)
+    end)
+
     test.Case("requests: bad modes and counters are refused, pedals clamped, laps capped", function()
-        local entrant = DragRequest.FromEntrant(Entrant("Stock", "Hatchback"))
+        local entrant = DragRequest.FromEntrant(Entrant("Bike", "Supersport"))
         local good = { Entrant = entrant, Mode = "TimeTrial", TrackId = "ROAD_COURSE", Laps = 99, Transmission = "Manual" }
         local start = LiveRequest.SanitizeStart(good)
         ExpectTrue(start ~= nil, "valid request")

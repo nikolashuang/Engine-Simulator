@@ -90,7 +90,8 @@ end
 -- A turbo engine's boost depends on how fast the turbo spins, which depends on the exhaust it has
 -- been fed. The dyno holds each rpm with the dynamic engine at full throttle until the turbo and
 -- wastegate settle, carrying the turbo from point to point like a slow real sweep, then reads the
--- settled point. Coolant and oil are held at operating temperature and the engine never wears.
+-- settled point. Coolant and oil are held at operating temperature and the engine never wears
+-- during the sweep; settings.Condition reads a used engine's worn parts.
 -- Boosted sweeps run at standard conditions (EngineSimulator.Environment).
 
 local FIRST_SETTLE_TIME = 3 -- s
@@ -123,6 +124,7 @@ local function EvaluateBoosted(config: EngineConfiguration, rig: BoostedRig, rpm
         EngineSimulator.Step(config, state, rig.Input, dt)
     end
     state.Condition = EngineWear.NewCondition()
+    local condition = sweep.Condition
 
     local ambient = EngineSimulator.Environment.AMBIENT_PRESSURE
     local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, state.ManifoldPressure / ambient)
@@ -135,6 +137,8 @@ local function EvaluateBoosted(config: EngineConfiguration, rig: BoostedRig, rpm
         SparkAdvance = sparkAdvance,
         KnockControl = config.Ecu.KnockControl,
         ExhaustPressure = state.ExhaustManifoldPressure,
+        IndicatedWorkFactor = if condition then EngineWear.GetIndicatedWorkFactor(condition) else nil,
+        FrictionFactor = if condition then EngineWear.GetFrictionFactor(condition) else nil,
     })
 end
 
@@ -179,6 +183,8 @@ function EngineDyno.RunSweep(config: EngineConfiguration, settings: DynoSettings
                 Lambda = sweep.Lambda or mapLambda,
                 SparkAdvance = sparkAdvance,
                 KnockControl = config.Ecu.KnockControl,
+                IndicatedWorkFactor = if sweep.Condition then EngineWear.GetIndicatedWorkFactor(sweep.Condition) else nil,
+                FrictionFactor = if sweep.Condition then EngineWear.GetFrictionFactor(sweep.Condition) else nil,
             })
         end
         table.insert(rows, row)
