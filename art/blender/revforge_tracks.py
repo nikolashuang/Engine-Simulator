@@ -46,6 +46,53 @@ def Flatten(*items):
     return out
 
 
+# Free-form laps, as TrackConfig.Layout: Run(m), Arc(radius, degrees; + is left) and FILL, a straight
+# whose length is solved so the loop closes. Exactly two FILLs; the arcs turn +360 in all.
+FILL = {"Fill": True}
+
+
+def Run(length):
+    return {"Length": length}
+
+
+def Arc(radius, degrees):
+    return {"Radius": radius, "Degrees": degrees}
+
+
+def _LayoutSegments(items, fills):
+    out = []
+    fill = iter(fills)
+    for item in items:
+        if item.get("Fill"):
+            out.append(Straight(next(fill)))
+        elif item.get("Radius"):
+            degrees = item["Degrees"]
+            out.append(Corner(item["Radius"], math.radians(abs(degrees)), 1 if degrees > 0 else -1))
+        else:
+            out.append(Straight(item["Length"]))
+    return out
+
+
+def Layout(trackId, items):
+    assert abs(sum(item.get("Degrees", 0) for item in items) - 360) < 1e-9, f"{trackId}: arcs must turn 360 degrees"
+    assert sum(1 for item in items if item.get("Fill")) == 2, f"{trackId}: needs exactly two FILL straights"
+
+    def End(fills):
+        line = Centreline(_LayoutSegments(items, fills))
+        x, y, _ = line.Pose(line.Length)
+        return x, y
+
+    bx, by = End((1, 1))
+    ax, ay = End((2, 1))
+    cx, cy = End((1, 2))
+    ux, uy, vx, vy = ax - bx, ay - by, cx - bx, cy - by
+    det = ux * vy - uy * vx
+    first = 1 + (-bx * vy + by * vx) / det
+    second = 1 + (-ux * by + uy * bx) / det
+    assert first >= 50 and second >= 50, f"{trackId}: solved straights {first:.1f}, {second:.1f} m too short"
+    return _LayoutSegments(items, (first, second))
+
+
 def _Club():
     r1, r2, r3, r4, s1, s2 = 30, 60, 25, 90, 700, 300
     s3 = s1 + r1 - r2 - r3 + r4
@@ -69,12 +116,6 @@ def _Road():
     )
 
 
-TRACKS = {
-    "CLUB_CIRCUIT": {"Segments": _Club(), "Width": 12.0, "Circuit": True, "Stands": (60, 260)},
-    "ROAD_COURSE": {"Segments": _Road(), "Width": 14.0, "Circuit": True, "Stands": (60, 300)},
-    "SPEED_OVAL": {"Segments": Flatten(Straight(800), Corner(150, math.pi), Straight(800), Corner(150, math.pi)), "Width": 16.0, "Circuit": True, "Stands": (150, 650)},
-    "TOP_SPEED_STRAIGHT": {"Segments": [Straight(8000)], "Width": 16.0, "Circuit": False, "Stands": (-20, 180)},
-}
 
 # ---------------------------------------------------------------------------------------------
 # Centreline (mirrors Track.luau)
@@ -143,6 +184,51 @@ class Centreline:
         return sorted(set(round(d, 6) for d in out))
 
 
+def _Valley():
+    return Layout("VALLEY_GP", [
+        Run(850),
+        Arc(75, 90), Run(200), Arc(200, -40), Run(40), Arc(140, 60), FILL,
+        Arc(350, -15), Run(50), Arc(350, 15), Run(250),
+        Arc(90, 100), Run(200),
+        Arc(160, -45), Run(40), Arc(160, 45),
+        FILL, Run(250),
+        Arc(60, 75), Run(150), Arc(260, -35), Run(90), Arc(160, 60), Run(250), Arc(200, 50), Run(150),
+    ])
+
+
+def _Coastline():
+    return Layout("COASTLINE_GP", [
+        Run(900),
+        Arc(120, 60), Arc(300, 25), Run(300), Arc(75, 95), FILL,
+        Arc(200, -55), Run(40), Arc(200, 55), Run(200),
+        Arc(90, -60), Run(150), Arc(60, 130),
+        FILL,
+        Arc(260, -30), Run(90), Arc(160, 60), Run(150), Arc(150, 80), Run(100),
+    ])
+
+
+def _Harbour():
+    return Layout("HARBOUR_PARK", [
+        Run(600),
+        Arc(60, 85), Run(80), Arc(200, -25), Run(120), Arc(85, 120), FILL,
+        Arc(70, -35), Run(30), Arc(70, 35), Run(150),
+        Arc(45, 150), Run(120), Arc(130, -80), FILL,
+        Arc(70, 110), Run(150),
+    ])
+
+
+# Width, KerbWidth and RunOff match TrackConfig (defaults as Track.luau: kerb 1 m, run-off 15 m)
+TRACKS = {
+    "VALLEY_GP": {"Segments": _Valley(), "Width": 15.0, "KerbWidth": 1.5, "RunOff": 28.0, "Circuit": True, "Stands": (100, 500)},
+    "COASTLINE_GP": {"Segments": _Coastline(), "Width": 15.0, "KerbWidth": 1.5, "RunOff": 28.0, "Circuit": True, "Stands": (100, 550)},
+    "HARBOUR_PARK": {"Segments": _Harbour(), "Width": 13.0, "KerbWidth": 1.5, "RunOff": 22.0, "Circuit": True, "Stands": (60, 400)},
+    "CLUB_CIRCUIT": {"Segments": _Club(), "Width": 12.0, "Circuit": True, "Stands": (60, 260)},
+    "ROAD_COURSE": {"Segments": _Road(), "Width": 14.0, "Circuit": True, "Stands": (60, 300)},
+    "SPEED_OVAL": {"Segments": Flatten(Straight(800), Corner(150, math.pi), Straight(800), Corner(150, math.pi)), "Width": 16.0, "Circuit": True, "Stands": (150, 650)},
+    "TOP_SPEED_STRAIGHT": {"Segments": [Straight(8000)], "Width": 16.0, "Circuit": False, "Stands": (-20, 180)},
+}
+
+
 # ---------------------------------------------------------------------------------------------
 # Mesh building: one bmesh per material per chunk
 
@@ -209,10 +295,12 @@ def BuildCircuit(trackId):
     spec = TRACKS[trackId]
     line = Centreline(spec["Segments"])
     half = spec["Width"] / 2
-    verge = 10.0
+    kerb = spec.get("KerbWidth", 1.0)
+    verge = spec.get("RunOff", 15.0)  # Road edge to barrier, as Track.GetSurface
     collection = C.Collection(trackId)
     C.ClearCollection(collection)
-    runOff = 0.0 if spec["Circuit"] else 400.0  # Straights get braking room past the end
+    circuit = spec["Circuit"]
+    runOff = 0.0 if circuit else 400.0  # Straights get braking room past the end
     lead = 0.0 if spec["Circuit"] else -60.0
     total = line.Length + runOff
     chunks = max(1, math.ceil((total - lead) / CHUNK_LENGTH))
@@ -224,8 +312,21 @@ def BuildCircuit(trackId):
         b.Ribbon(line, d0, d1, -half, half, 0.0, "Asphalt")
         for side in (-1, 1):
             b.Ribbon(line, d0, d1, side * (half - 0.45), side * (half - 0.2), 0.01, "Line")
-            b.Ribbon(line, d0, d1, side * half, side * (half + verge), -0.03, "Verge")
             b.Wall(line, d0, d1, side * (half + verge), side * (half + verge + 0.6), -0.1, 1.0, "Barrier")
+        # Run-off per segment, as Track.GetSurface: gravel on the outside of corners, grass
+        # elsewhere; a flat concrete strip where straights have kerb grip
+        for segment in line.Segments:
+            a = max(segment["Start"], d0)
+            e = min(segment["Start"] + segment["Length"], d1)
+            if not circuit:  # Straights also model the lead-in and run-off past the line
+                a, e = (d0 if segment is line.Segments[0] else a), (d1 if segment is line.Segments[-1] else e)
+            if e <= a:
+                continue
+            for side in (-1, 1):
+                outside = segment["Radius"] and side * segment["Turn"] < 0
+                b.Ribbon(line, a, e, side * (half + kerb), side * (half + verge), -0.02 if outside else -0.03, "Gravel" if outside else "Verge")
+                if not segment["Radius"]:
+                    b.Ribbon(line, a, e, side * half, side * (half + kerb), -0.01, "Concrete")
         # Kerbs on corners: 3 m red and white blocks on both edges
         for segment in line.Segments:
             if not segment["Radius"]:
@@ -238,7 +339,7 @@ def BuildCircuit(trackId):
                 if t > s:
                     colour = "KerbRed" if int(round((d - segment["Start"]) / 3.0)) % 2 == 0 else "KerbWhite"
                     for side in (-1, 1):
-                        b.Ribbon(line, s, t, side * half, side * (half + 1.2), 0.04, colour)
+                        b.Ribbon(line, s, t, side * half, side * (half + kerb), 0.04, colour)
                 d += 3.0
         b.Flush(f"C{index:02d}", collection)
 

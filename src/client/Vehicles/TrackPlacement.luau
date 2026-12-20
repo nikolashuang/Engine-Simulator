@@ -22,6 +22,9 @@ export type Placement = {
 TrackPlacement.Tracks = table.freeze({
     CLUB_CIRCUIT = table.freeze({ ModelName = "CLUB_CIRCUIT", Origin = Vector3.new(1500, 0, -600), HalfWidth = 4.5, LaneBase = 0, RoadWidth = 12 }),
     ROAD_COURSE = table.freeze({ ModelName = "ROAD_COURSE", Origin = Vector3.new(1500, 0, -3800), HalfWidth = 5.5, LaneBase = 0, RoadWidth = 14 }),
+    VALLEY_GP = table.freeze({ ModelName = "VALLEY_GP", Origin = Vector3.new(2500, 0, -8000), HalfWidth = 7, LaneBase = 0, RoadWidth = 15 }),
+    COASTLINE_GP = table.freeze({ ModelName = "COASTLINE_GP", Origin = Vector3.new(8000, 0, -3000), HalfWidth = 7, LaneBase = 0, RoadWidth = 15 }),
+    HARBOUR_PARK = table.freeze({ ModelName = "HARBOUR_PARK", Origin = Vector3.new(9000, 0, -8000), HalfWidth = 6, LaneBase = 0, RoadWidth = 13 }),
     SPEED_OVAL = table.freeze({ ModelName = "SPEED_OVAL", Origin = Vector3.new(6200, 0, -600), HalfWidth = 6.5, LaneBase = 0, RoadWidth = 16 }),
     TOP_SPEED_STRAIGHT = table.freeze({ ModelName = "TOP_SPEED_STRAIGHT", Origin = Vector3.new(-1500, 0, 3000), HalfWidth = 6.5, LaneBase = 0, RoadWidth = 16 }),
     -- Same place as DragController's strip, so its playback and live passes share one model

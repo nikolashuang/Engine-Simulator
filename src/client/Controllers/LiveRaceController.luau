@@ -1,6 +1,6 @@
 --!strict
 
--- Live riding on the client (L panel). The player picks a mode (circuit time trial, drag pass,
+-- Live riding on the client (pit box on L, dev panel on J). The player picks a mode (circuit time trial, drag pass,
 -- top speed run), a track, laps and a gearbox, then rides with the keyboard or a gamepad. The
 -- server runs the session and owns every time; this controller sends controls, predicts the bike
 -- with the same LiveSession so it responds at once, nudges the prediction toward the server's
@@ -8,7 +8,8 @@
 -- built from their parts, leaning, pitching on their suspension and lifting wheels.
 --
 -- Keys while riding: W/S throttle and brake, A/D lean left and right (the longer it is held, the
--- further), Shift clutch, E/Q gear up and down, X leave. Gamepad: RT/LT, left stick, RB/LB, X clutch.
+-- further; with steering assist the bike follows the track and A/D move its line across it), Shift
+-- clutch, E/Q gear up and down, X leave. Gamepad: RT/LT, left stick, RB/LB, X clutch.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -36,6 +37,9 @@ local RaceHud = require(script.Parent.Parent.UI.RaceHud)
 local TrackPlacement = require(script.Parent.Parent.Vehicles.TrackPlacement)
 local VehicleModelBuilder = require(script.Parent.Parent.Vehicles.VehicleModelBuilder)
 local BikePose = require(script.Parent.Parent.Vehicles.BikePose)
+local EngineAudio = require(script.Parent.Parent.Audio.EngineAudio)
+local EngineSoundConfig = require(script.Parent.Parent.Audio.EngineSoundConfig)
+local EngineGeometry = require(Shared.Simulation.Engine.EngineGeometry)
 
 type Entrant = RaceTypes.Entrant
 type LiveSession = LiveSession.LiveSession
@@ -48,6 +52,12 @@ local Panel = Widgets.Panel
 local MODES = { "TimeTrial", "Drag", "TopSpeed" }
 local MODE_NAMES = { TimeTrial = "Circuit time trial", Drag = "Drag pass (1/4 mile)", TopSpeed = "Top speed run (8 km)" }
 local TRANSMISSIONS = { "Automatic", "Sequential", "Manual" }
+-- Rider aids: steering assist (the bike follows the track, A/D pick the line) and braking assist
+local AIDS = {
+    { Name = "Steering + braking assist", Steering = true, Braking = true },
+    { Name = "Braking assist only", Steering = false, Braking = true },
+    { Name = "Off (full control)", Steering = false, Braking = false },
+}
 local CONTROLS_INTERVAL = 1 / 30 -- s between controls packets
 local PEDAL_RATE = 6 -- Pedal travel per s for keyboard keys
 local STEER_RATE = 2.5 -- Lean asked for per s while A or D is held (share of full lean)
@@ -63,14 +73,25 @@ local CAMERA_SMOOTHING = 8 -- 1/s
 local CAMERA_LEAN_SHARE = 0.3 -- Share of the bike's lean the chase camera rolls with
 local PLACEHOLDER_STEP = 8 -- m per stand-in road piece when a track model is not in the place
 local REMOTE_TIMEOUT = 10 -- s
+local AMBIENT_PRESSURE = 101325 -- Pa, matches EngineSimulator.Environment
+local IDLE_MANIFOLD_FRACTION = 0.2 -- Manifold pressure / ambient heard as no load (as on the bench)
+local OTHER_RUNNING_RPM = 300 -- Others' engines are heard as running above this
+local OTHER_RPM_SMOOTHING = 12 -- 1/s, others' rpm eased between snapshots so the pitch does not step
 
 local LiveRaceController = {}
+
+-- The choices, for other menus that start a ride (see StartWith)
+LiveRaceController.MODES = MODES
+LiveRaceController.MODE_NAMES = MODE_NAMES :: { [string]: string }
+LiveRaceController.TRANSMISSIONS = TRANSMISSIONS
+LiveRaceController.AIDS = AIDS
 
 -- Choices
 local modeIndex = 1
 local trackIndex = 1
 local laps = 3
 local transmissionIndex = 2
+local aidsIndex = 1
 local presetIndex = 0 -- 0 = the bench build
 local benchAssembly: EngineTypes.EngineAssembly = AssemblyConfig.Presets.Bike
 local benchVehicle: VehiclePartTypes.VehicleAssembly = VehicleAssemblyConfig.Presets.Supersport
@@ -104,6 +125,8 @@ local resultKind: "Good" | "Bad" | "Info" = "Info"
 local board: string? = nil
 local engineOdometer: number? = nil -- m on the saved engine when this session started
 local cameraFrame: CFrame? = nil
+local myVoice: EngineAudio.Voice? = nil -- My engine, straight to the speakers
+local myGear: number? = nil
 local hiddenGuis: { ScreenGui } = {}
 
 -- Everyone else
@@ -116,6 +139,8 @@ type Other = {
     Arrival: number,
     Shown: number, -- m, distance drawn
     Pose: LiveSession.PackedPose?, -- What is drawn, eased toward the extrapolated snapshot
+    Voice: EngineAudio.Voice?, -- Their engine, heard from their bike
+    Rpm: number, -- Heard, eased toward the snapshot's
 }
 local others: { [string]: Other } = {}
 
@@ -136,6 +161,8 @@ local function Settings(): LiveSession.LiveSettings
         TrackId = TrackConfig.CIRCUIT_ORDER[trackIndex],
         Laps = laps,
         Transmission = TRANSMISSIONS[transmissionIndex] :: LiveSession.TransmissionMode,
+        SteeringAssist = AIDS[aidsIndex].Steering,
+        BrakingAssist = AIDS[aidsIndex].Braking,
     }
 end
 
@@ -182,6 +209,7 @@ local function RefreshOptions()
     optionLabels.Track.Text = if settings.Mode == "TimeTrial" then (TrackConfig.Tracks[settings.TrackId] :: any).Name else "-"
     optionLabels.Laps.Text = if settings.Mode == "TimeTrial" then tostring(laps) else "-"
     optionLabels.Gearbox.Text = settings.Transmission
+    optionLabels.Aids.Text = AIDS[aidsIndex].Name
     local rowEntrant = GetVehicleRowEntrant()
     optionLabels.Vehicle.Text = if presetIndex == 0 then `Bench: {rowEntrant.Name} / {rowEntrant.Vehicle.Name}` else `{rowEntrant.Name} / {rowEntrant.Vehicle.Name}`
     local saved = savedEngines[engineSlot]
@@ -274,7 +302,13 @@ local function OnRoster(roster: any)
         local where = TrackPlacement.ForMode(entry.Mode, entry.TrackId)
         local vehicle = VehicleModelBuilder.Build(entry.Parts, nil, tostring(entry.Name))
         vehicle.Model.Parent = WorldFolder()
-        others[userId] = { Roster = entry, Track = track, Placement = where, Vehicle = vehicle, Snapshot = nil, Arrival = 0, Shown = 0, Pose = nil }
+        -- Destroyed with the model
+        local voice = EngineAudio.New(vehicle.Model, vehicle.Root)
+        local sound = entry.Sound
+        EngineAudio.SetProfile(voice, if type(sound) == "table"
+            then EngineSoundConfig.ForEngine("Motorcycle", tostring(sound.Layout), tonumber(sound.CylinderCount) or 4, tonumber(sound.Litres), sound.Crossplane == true)
+            else EngineSoundConfig.Motorcycle)
+        others[userId] = { Roster = entry, Track = track, Placement = where, Vehicle = vehicle, Snapshot = nil, Arrival = 0, Shown = 0, Pose = nil, Voice = voice, Rpm = 0 }
         if track and where then EnsureTrack(track, where) end
     end
 end
@@ -593,6 +627,9 @@ end
 local function ClearSession()
     if myVehicle then myVehicle.Model:Destroy() end
     myVehicle = nil
+    if myVoice then EngineAudio.Destroy(myVoice) end
+    myVoice = nil
+    myGear = nil
     session = nil
     placement = nil
     table.clear(history)
@@ -610,9 +647,10 @@ Stop = function()
     if remote then task.spawn(function() pcall(function() remote:InvokeServer() end) end) end
 end
 
-local function Start()
+-- Yields for the server's answer. True once riding, else false and why not.
+local function Start(): (boolean, string?)
     local remote = startRemote
-    if not remote then return end
+    if not remote then return false, "The live riding server is not ready yet." end
     local settings = Settings()
     local entrant = GetEntrant()
     SetStatus("Starting...")
@@ -623,8 +661,9 @@ local function Start()
         return remote:InvokeServer(LiveRequest.FromSettings(entrant, settings, slot))
     end)
     if not ok or type(response) ~= "table" or not response.Ok then
-        SetStatus(if ok and type(response) == "table" then tostring(response.Error) else "The server did not answer.", COLORS.Off)
-        return
+        local reason = if ok and type(response) == "table" then tostring(response.Error) else "The server did not answer."
+        SetStatus(reason, COLORS.Off)
+        return false, reason
     end
     latency = math.min((os.clock() - sent) / 2, 0.5)
 
@@ -634,7 +673,7 @@ local function Start()
     local predicted, problem = LiveSession.New(entrant, response.Settings)
     if not predicted then
         SetStatus(problem or "Could not start.", COLORS.Off)
-        return
+        return false, problem or "Could not start."
     end
     ClearSession()
     session = predicted
@@ -652,11 +691,16 @@ local function Start()
     local vehicle = VehicleModelBuilder.Build(entrant.Vehicle.Parts :: any, nil, "MyVehicle")
     vehicle.Model.Parent = WorldFolder()
     myVehicle = vehicle
+    local engine = predicted.Engine
+    local voice = EngineAudio.New(game:GetService("SoundService"))
+    EngineAudio.SetProfile(voice, EngineSoundConfig.ForEngine("Motorcycle", engine.Layout, engine.CylinderCount, EngineGeometry.GetDisplacement(engine) * 1000, engine.Crank.Arrangement == "Crossplane"))
+    myVoice = voice
     BindDriving(true)
     HideOtherGuis(true)
     if panel then panel.Visible = false end
-    SetStatus("Driving. X to leave.", COLORS.On)
+    SetStatus("Riding. X to leave.", COLORS.On)
     RefreshBoard()
+    return true, nil
 end
 
 local function UpdateCamera(frame: CFrame, lean: number, dt: number)
@@ -702,6 +746,21 @@ local function OnRenderStep(dt: number)
             BikePose.Place(vehicle, frame, snapshot, dt)
             UpdateCamera(frame, snapshot.Lean, dt)
         end
+
+        local voice = myVoice
+        if voice then
+            local engineState = current.State.Engine
+            if myGear and snapshot.Gear ~= myGear then EngineAudio.PlayShift(voice) end
+            myGear = snapshot.Gear
+            EngineAudio.Update(voice, {
+                Rpm = engineState.Rpm,
+                -- The limiter cuts fuel faster than the ear hears; treat it as running
+                IsRunning = engineState.IsRunning or engineState.RevLimiterActive or engineState.OverrunCutActive,
+                LoadFraction = (engineState.ManifoldPressure / AMBIENT_PRESSURE - IDLE_MANIFOLD_FRACTION) / (1 - IDLE_MANIFOLD_FRACTION),
+                MaxRpm = current.Engine.Limits.RevLimitRpm,
+                Throttle = snapshot.Throttle,
+            }, dt)
+        end
     end
 
     -- Everyone else: extrapolated along their heading from the last snapshot, and eased toward it
@@ -731,6 +790,20 @@ local function OnRenderStep(dt: number)
         drawn.RearSpin = target.RearSpin
         BikePose.Place(vehicle, FrameAt(where, drawn.X, drawn.Y, drawn.Heading), drawn, dt)
         other.Shown = drawn.Distance
+
+        local voice = other.Voice
+        if voice then
+            -- Only rpm and throttle travel in snapshots; the throttle stands in for manifold load
+            other.Rpm += (snapshot.Rpm - other.Rpm) * (1 - math.exp(-OTHER_RPM_SMOOTHING * dt))
+            local sound = other.Roster.Sound
+            EngineAudio.Update(voice, {
+                Rpm = other.Rpm,
+                IsRunning = other.Rpm > OTHER_RUNNING_RPM,
+                LoadFraction = snapshot.Throttle,
+                MaxRpm = if type(sound) == "table" and type(sound.RevLimitRpm) == "number" then sound.RevLimitRpm else 14000,
+                Throttle = snapshot.Throttle,
+            }, dt)
+        end
     end
 
     RefreshHud(dt)
@@ -788,7 +861,7 @@ local function BuildGui(playerGui: PlayerGui)
     screen.Parent = playerGui
     gui = screen
 
-    local frame = Panel(screen, "Panel", UDim2.new(0, 20, 0.5, -246), UDim2.fromOffset(420, 492))
+    local frame = Panel(screen, "Panel", UDim2.new(0, 20, 0.5, -262), UDim2.fromOffset(420, 524))
     frame.Visible = false
     panel = frame
     local title = Label(frame, "LIVE DRIVING", 20, COLORS.Accent, Enum.Font.GothamBlack)
@@ -797,19 +870,20 @@ local function BuildGui(playerGui: PlayerGui)
     OptionRow(frame, 3, "Track", "Track", function(direction) trackIndex = Cycle(trackIndex, #TrackConfig.CIRCUIT_ORDER, direction) end)
     OptionRow(frame, 4, "Laps", "Laps", function(direction) laps = math.clamp(laps + direction, 1, LiveSession.MAX_LAPS) end)
     OptionRow(frame, 5, "Gearbox", "Gearbox", function(direction) transmissionIndex = Cycle(transmissionIndex, #TRANSMISSIONS, direction) end)
-    OptionRow(frame, 6, "Vehicle", "Vehicle", function(direction) presetIndex = Cycle(presetIndex, #AssemblyConfig.PRESET_ORDER, direction, 0) end)
-    OptionRow(frame, 7, "Engine", "Engine", function(direction) engineSlot = Cycle(engineSlot, #savedEngines, direction, 0) end)
+    OptionRow(frame, 6, "Rider aids", "Aids", function(direction) aidsIndex = Cycle(aidsIndex, #AIDS, direction) end)
+    OptionRow(frame, 7, "Vehicle", "Vehicle", function(direction) presetIndex = Cycle(presetIndex, #AssemblyConfig.PRESET_ORDER, direction, 0) end)
+    OptionRow(frame, 8, "Engine", "Engine", function(direction) engineSlot = Cycle(engineSlot, #savedEngines, direction, 0) end)
 
-    local start = Button(frame, "Drive", COLORS.On)
-    start.LayoutOrder = 8
+    local start = Button(frame, "Ride", COLORS.On)
+    start.LayoutOrder = 9
     start.Activated:Connect(function() task.spawn(Start) end)
-    local status = Label(frame, "Server times only. W/S throttle and brake, A/D lean, Shift clutch, E/Q gears, X leave.", 13, COLORS.Muted)
-    status.LayoutOrder = 9
+    local status = Label(frame, "Server times only. W/S throttle and brake, A/D steer (with steering assist: pick your line), Shift clutch, E/Q gears, X leave.", 13, COLORS.Muted)
+    status.LayoutOrder = 10
     status.TextWrapped = true
     status.Size = UDim2.new(1, 0, 0, 36)
     statusLabel = status
     local records = Label(frame, "", 13, COLORS.Text)
-    records.LayoutOrder = 10
+    records.LayoutOrder = 11
     records.TextYAlignment = Enum.TextYAlignment.Top
     records.Size = UDim2.new(1, 0, 0, 180)
     boardLabel = records
@@ -840,6 +914,27 @@ end
 
 function LiveRaceController.IsDriving(): boolean
     return session ~= nil
+end
+
+function LiveRaceController.GetSettings(): LiveSession.LiveSettings
+    return Settings()
+end
+
+-- Starts a ride on the bench bike and its tune with these settings; the J panel takes them over.
+-- Yields for the server's answer: true once riding, else false and why not.
+function LiveRaceController.StartWith(settings: LiveSession.LiveSettings): (boolean, string?)
+    if session then return false, "You are already riding." end
+    modeIndex = table.find(MODES, settings.Mode) or modeIndex
+    trackIndex = table.find(TrackConfig.CIRCUIT_ORDER, settings.TrackId) or trackIndex
+    laps = math.clamp(settings.Laps, 1, LiveSession.MAX_LAPS)
+    transmissionIndex = table.find(TRANSMISSIONS, settings.Transmission) or transmissionIndex
+    for index, aids in AIDS do
+        if aids.Steering == settings.SteeringAssist and aids.Braking == settings.BrakingAssist then aidsIndex = index end
+    end
+    presetIndex = 0
+    engineSlot = 0
+    if gui then RefreshOptions() end
+    return Start()
 end
 
 function LiveRaceController.Toggle()
@@ -879,7 +974,7 @@ function LiveRaceController.Init()
     ;(remotes:WaitForChild("LiveRoster") :: RemoteEvent).OnClientEvent:Connect(OnRoster)
     ;(remotes:WaitForChild("LiveEvents") :: RemoteEvent).OnClientEvent:Connect(OnEvent)
 
-    ContextActionService:BindActionAtPriority("LivePanel", OnPanelKey, false, Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.L)
+    ContextActionService:BindActionAtPriority("LivePanel", OnPanelKey, false, Enum.ContextActionPriority.High.Value + 2, Enum.KeyCode.J)
     RunService.RenderStepped:Connect(OnRenderStep)
 end
 

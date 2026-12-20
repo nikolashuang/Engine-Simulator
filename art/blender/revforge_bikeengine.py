@@ -47,6 +47,59 @@ SB1000 = {
 CROSSPLANE = (0, 270, 90, 180)
 
 
+# Class lineup (Nikolas 2026-12-19): sizes from ComponentConfig; styling only differs by colour and tilt
+P2_321_SP = {
+    "Name": "P2_321_SP", "Bore": 0.068, "Spacing": 0.076, "Stroke": 0.0441, "RodLength": 0.098, "CompressionHeight": 0.024,
+    "Deck": 0.1444, "Pin": 0.016, "RodJournal": 0.034, "MainJournal": 0.036, "PinAngles": (0, 180),
+    "Throttle": 0.032, "Primary": 0.034, "Tilt": 28, "Cover": "CoverBlack", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.0075, "Duration": 241,
+}
+I4_399_SP = {
+    "Name": "I4_399_SP", "Bore": 0.057, "Spacing": 0.062, "Stroke": 0.0391, "RodLength": 0.086, "CompressionHeight": 0.018,
+    "Deck": 0.1238, "Pin": 0.015, "RodJournal": 0.03, "MainJournal": 0.032, "PinAngles": (0, 180, 180, 0),
+    "Throttle": 0.034, "Primary": 0.034, "Tilt": 28, "Cover": "CoverBlack", "Case": "CaseBlack", "SideCover": "CaseBlack", "Lift": 0.0065, "Duration": 249,
+}
+P2_451_SP = {
+    "Name": "P2_451_SP", "Bore": 0.07, "Spacing": 0.082, "Stroke": 0.0586, "RodLength": 0.117, "CompressionHeight": 0.025,
+    "Deck": 0.1716, "Pin": 0.017, "RodJournal": 0.036, "MainJournal": 0.038, "PinAngles": (0, 180),
+    "Throttle": 0.032, "Primary": 0.034, "Tilt": 28, "Cover": "CoverBlack", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.008, "Duration": 236,
+}
+P2_649_SP = {
+    "Name": "P2_649_SP", "Bore": 0.083, "Spacing": 0.094, "Stroke": 0.06, "RodLength": 0.112, "CompressionHeight": 0.027,
+    "Deck": 0.1693, "Pin": 0.019, "RodJournal": 0.04, "MainJournal": 0.042, "PinAngles": (0, 180),
+    "Throttle": 0.036, "Primary": 0.038, "Tilt": 28, "Cover": "CoverBlack", "Case": "CaseBlack", "SideCover": "CaseBlack", "Lift": 0.0081, "Duration": 229,
+}
+I4_636_SS = {
+    "Name": "I4_636_SS", "Bore": 0.067, "Spacing": 0.073, "Stroke": 0.0451, "RodLength": 0.0925, "CompressionHeight": 0.021,
+    "Deck": 0.1363, "Pin": 0.016, "RodJournal": 0.033, "MainJournal": 0.035, "PinAngles": (0, 180, 180, 0),
+    "Throttle": 0.038, "Primary": 0.034, "Tilt": 32, "Cover": "CoverBlack", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.0078, "Duration": 244,
+}
+I4_749_SS = {
+    "Name": "I4_749_SS", "Bore": 0.07, "Spacing": 0.077, "Stroke": 0.0487, "RodLength": 0.1, "CompressionHeight": 0.021,
+    "Deck": 0.1457, "Pin": 0.017, "RodJournal": 0.034, "MainJournal": 0.036, "PinAngles": (0, 180, 180, 0),
+    "Throttle": 0.042, "Primary": 0.034, "Tilt": 32, "Cover": "CoverBlue", "Case": "CaseBlack", "SideCover": "CaseBlack", "Lift": 0.0084, "Duration": 245,
+}
+I3_660_SS = {
+    "Name": "I3_660_SS", "Bore": 0.074, "Spacing": 0.082, "Stroke": 0.0511, "RodLength": 0.1, "CompressionHeight": 0.022,
+    "Deck": 0.1478, "Pin": 0.017, "RodJournal": 0.034, "MainJournal": 0.036, "PinAngles": (0, 120, 240),
+    "Throttle": 0.04, "Primary": 0.034, "Tilt": 32, "Cover": "CoverBlack", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.0084, "Duration": 238,
+}
+I4_998_CP = {
+    "Name": "I4_998_CP", "Bore": 0.079, "Spacing": 0.086, "Stroke": 0.0509, "RodLength": 0.101, "CompressionHeight": 0.02,
+    "Deck": 0.1467, "Pin": 0.017, "RodJournal": 0.034, "MainJournal": 0.036, "PinAngles": (0, 270, 90, 180),
+    "Throttle": 0.045, "Primary": 0.034, "Tilt": 30, "Cover": "CoverBlue", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.0097, "Duration": 244,
+}
+I4_999_RR = {
+    "Name": "I4_999_RR", "Bore": 0.08, "Spacing": 0.088, "Stroke": 0.0497, "RodLength": 0.1035, "CompressionHeight": 0.02,
+    "Deck": 0.1486, "Pin": 0.017, "RodJournal": 0.034, "MainJournal": 0.036, "PinAngles": (0, 180, 180, 0),
+    "Throttle": 0.048, "Primary": 0.034, "Tilt": 30, "Cover": "CoverBlack", "Case": "CaseBlack", "SideCover": "CaseBlack", "Lift": 0.0097, "Duration": 243,
+}
+I4_998_SC = {
+    "Name": "I4_998_SC", "Bore": 0.076, "Spacing": 0.084, "Stroke": 0.055, "RodLength": 0.107, "CompressionHeight": 0.022,
+    "Deck": 0.1568, "Pin": 0.018, "RodJournal": 0.036, "MainJournal": 0.038, "PinAngles": (0, 180, 180, 0),
+    "Throttle": 0.05, "Primary": 0.034, "Tilt": 30, "Cover": "CoverBlack", "Case": "CastAlu", "SideCover": "CastAlu", "Lift": 0.0089, "Duration": 233, "Supercharger": True,
+}
+
+
 def Normalized(spec):
     k = spec["Bore"] / 0.086
     s = dict(spec)
@@ -340,11 +393,55 @@ def Build(spec=SB1000, angle=math.radians(40), crank_pins=None, scale=False):
     parts["Intake"] = ThrottleBodies(s, cols["Intake"])
     parts["Exhaust"] = Header(s, cols["Exhaust"])
     parts["Flywheel"] = RotorAndClutch(s, cols["Flywheel"])
+    if s.get("Supercharger"):
+        parts["Turbo"] = Supercharger(s, K.Collection("Turbo", root), parts["Intake"], parts["Block"])
     if scale:
         for objs in parts.values():
             for o in objs:
                 o.data.transform(Matrix.Scale(s["Scale"], 4))
     return s, parts
+
+
+
+def Supercharger(s, col, intake, block):
+    """Gear-driven centrifugal blower on the crankcase behind the cylinders, feeding a sealed plenum
+    that encloses the throttle stacks. Every piece touches the one it bolts to."""
+    def Bounds(objs):
+        pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+        return (Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts))),
+                Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts))))
+    lo, hi = Bounds(intake)
+    case = [o for o in block if o.name.startswith("Crankcase")]
+    clo, chi = Bounds(case)
+    cyl = [o for o in block if o.name.startswith("CylinderBlock")]
+    blo, _ = Bounds(cyl)
+    # plenum: from the throttle bodies' shoulders up over the stacks
+    cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
+    z0, z1 = hi.z - 0.075, hi.z + 0.014
+    w, d = hi.x - lo.x + 0.030, hi.y - lo.y + 0.040
+    plenum = K.Box("Plenum", (cx, cy, (z0 + z1) / 2), (w, d, z1 - z0), "CastAlu", col, 0.012, 3)
+    # blower: scroll on the crankcase top behind the cylinders, inlet facing left
+    r = 0.058
+    hc = Vector((-0.42 * s["CaseHalf"], blo.y - r - 0.004, chi.z + r * 0.80))
+    m = Matrix.Translation(hc) @ Matrix.Rotation(math.pi, 4, "Y")
+    housing = K.Lathe("BlowerHousing", [(0.0, -0.030), (r * 0.70, -0.030), (r, -0.020), (r + 0.004, 0.0), (r, 0.022), (r * 0.55, 0.030), (r * 0.42, 0.048), (r * 0.42, 0.060), (0.0, 0.060)],
+                      "CastAlu", col, "X", (0, 0, 0), 64)
+    bell = K.Lathe("BlowerInlet", [(r * 0.40, 0.056), (r * 0.46, 0.056), (r * 0.62, 0.084), (r * 0.66, 0.090), (r * 0.60, 0.090), (r * 0.38, 0.066)], "Alu", col, "X", (0, 0, 0), 48)
+    for o in (housing, bell):
+        o.matrix_world = m
+        K.BakeTransform(o)
+    drive = K.Cyl("BlowerDrive", (hc.x + 0.026, hc.y, hc.z), (hc.x + 0.070, hc.y, hc.z), r * 0.45, "CaseBlack", col, 40)
+    # pedestal down into the crankcase, which slopes away behind the cylinders
+    fz0 = chi.z - 0.090
+    foot = K.Box("BlowerFoot", (hc.x + 0.012, hc.y, (fz0 + hc.z) / 2), (0.070, 0.074, hc.z - fz0), "CastAlu", col, 0.008, 2)
+    # outlet: tangential off the top of the scroll, up into the back of the plenum
+    p0 = Vector((hc.x, hc.y + r * 0.35, hc.z + r * 0.85))
+    p3 = Vector((cx - w * 0.22, cy - d / 2 + 0.012, (z0 + z1) / 2))
+    duct = K.Pipe("BlowerDuct", [tuple(p0), tuple(p0 + Vector((0, 0.004, 0.045))), tuple(p3 + Vector((0, -0.045, -0.006))), tuple(p3)], 0.026, "CastAlu", col, 12, 40)
+    objs = [plenum, housing, bell, drive, foot, duct]
+    for o in objs:
+        K.Finish(o)
+    return objs
 
 
 def BikeCrank(s, col, angle):

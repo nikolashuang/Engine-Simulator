@@ -27,6 +27,8 @@ GearingConfig.Supersport = {
     Gearsets = {
         { Id = "BIKE_STOCK_6", Name = "Stock 6-speed", GearRatios = { 2.60, 1.95, 1.62, 1.40, 1.25, 1.13 } },
         { Id = "BIKE_CLOSE_6", Name = "Race close-ratio 6-speed", GearRatios = { 2.20, 1.80, 1.55, 1.37, 1.24, 1.14 } },
+        -- 1st tops out near 22 mph at a 12,500 rpm limiter (Nikolas, 2026-12-19)
+        { Id = "BIKE_SPORT300_6", Name = "Sport 300 6-speed", GearRatios = { 5.485, 3.29, 2.32, 1.78, 1.40, 1.155 } },
     },
     FinalDrives = {
         Sprockets(17, 43),
@@ -34,6 +36,7 @@ GearingConfig.Supersport = {
         { Id = "BIKE_STOCK_FD", Name = "Stock (16/44.8 equiv.)", Ratio = BIKE_PRIMARY_RATIO * 2.80 },
         Sprockets(15, 44),
         Sprockets(15, 46),
+        Sprockets(14, 54), -- Sport 300 stock
     },
 } :: GearingOptions
 

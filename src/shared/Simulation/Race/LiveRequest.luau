@@ -1,7 +1,7 @@
 --!strict
 
 -- Checks what a client sends for live driving: the start request (build, mode, track, laps,
--- gearbox) and the controls packets that follow. Anything else is dropped or clamped.
+-- gearbox, rider aids; aids are on unless sent as false) and the controls packets that follow. Anything else is dropped or clamped.
 
 local DragRequest = require("./DragRequest")
 local LiveSession = require("./LiveSession")
@@ -60,6 +60,8 @@ function LiveRequest.SanitizeStart(raw: any): (StartRequest?, string?)
         TrackId = trackId,
         Laps = laps,
         Transmission = raw.Transmission,
+        SteeringAssist = raw.SteeringAssist ~= false,
+        BrakingAssist = raw.BrakingAssist ~= false,
     }
     if not LiveSession.GetTrack(settings) then return nil, "That track is not a circuit." end
 
@@ -97,6 +99,8 @@ function LiveRequest.FromSettings(entrant: Entrant, settings: LiveSession.LiveSe
         TrackId = settings.TrackId,
         Laps = settings.Laps,
         Transmission = settings.Transmission,
+        SteeringAssist = settings.SteeringAssist ~= false,
+        BrakingAssist = settings.BrakingAssist ~= false,
         EngineSlot = engineSlot,
     }
 end

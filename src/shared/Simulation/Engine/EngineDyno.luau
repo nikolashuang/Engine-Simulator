@@ -9,6 +9,8 @@ local EngineEcu = require("./EngineEcu")
 local EngineThermal = require("./EngineThermal")
 local EngineSimulator = require("./EngineSimulator")
 local EngineWear = require("./EngineWear")
+local EngineTurbo = require("./EngineTurbo")
+local EngineGeometry = require("./EngineGeometry")
 
 type EngineConfiguration = EngineTypes.EngineConfiguration
 type DynoSettings = EngineTypes.DynoSettings
@@ -128,7 +130,7 @@ local function EvaluateBoosted(config: EngineConfiguration, rig: BoostedRig, rpm
 
     local ambient = EngineSimulator.Environment.AMBIENT_PRESSURE
     local mapLambda, sparkAdvance = EngineEcu.GetCommand(config, rpm, state.ManifoldPressure / ambient)
-    return EnginePerformance.Evaluate(config, {
+    local row = EnginePerformance.Evaluate(config, {
         Rpm = rpm,
         ManifoldPressure = state.ManifoldPressure,
         AmbientPressure = ambient,
@@ -140,6 +142,16 @@ local function EvaluateBoosted(config: EngineConfiguration, rig: BoostedRig, rpm
         IndicatedWorkFactor = if condition then EngineWear.GetIndicatedWorkFactor(condition) else nil,
         FrictionFactor = if condition then EngineWear.GetFrictionFactor(condition) else nil,
     })
+
+    -- A supercharger is driven by the crank, so the brake figures pay for it
+    local turbo = config.ForcedInduction :: EngineTypes.TurboModel
+    if turbo.DriveRatio then
+        local driveTorque = EngineTurbo.GetDriveTorque(turbo, row.AirMassFlow, row.AngularVelocity)
+        row.Torque -= driveTorque
+        row.Power = row.Torque * row.AngularVelocity
+        row.BrakeMep -= driveTorque * 4 * math.pi / EngineGeometry.GetDisplacement(config)
+    end
+    return row
 end
 
 function EngineDyno.RunSweep(config: EngineConfiguration, settings: DynoSettings?): DynoResult

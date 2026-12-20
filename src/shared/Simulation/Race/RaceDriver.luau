@@ -45,8 +45,12 @@ RaceDriver.BRAKE_GAIN = 0.35 -- brake per m/s above target (calibration)
 RaceDriver.MAX_TARGET = 150 -- m/s on straights (no limit in practice)
 RaceDriver.DOWNSHIFT_FRACTION = 0.6 -- downshift when rpm falls below this share of the shift rpm
 RaceDriver.DOWNSHIFT_HEADROOM = 400 -- rpm the lower gear must stay under the shift rpm
+RaceDriver.REVERSAL_LINK = 60 -- m of straight between two opposite curves that still makes them one flick
 
-function RaceDriver.BuildProfile(vehicle: VehicleConfiguration, track: TrackTypes.Track, surface: number?): SpeedProfile
+-- deceleration: m/s^2 to plan braking with (default BRAKE_FRACTION of the grip)
+-- reversalShare: share of the corner speed allowed where a turn flicks straight into one the other
+-- way (a bike needs time to change its lean); nil = no limit
+function RaceDriver.BuildProfile(vehicle: VehicleConfiguration, track: TrackTypes.Track, surface: number?, deceleration: number?, reversalShare: number?): SpeedProfile
     local step = RaceDriver.PROFILE_STEP
     local count = math.max(math.ceil(track.Length / step), 1)
     local speeds: { number } = {}
@@ -56,9 +60,43 @@ function RaceDriver.BuildProfile(vehicle: VehicleConfiguration, track: TrackType
         speeds[index] = math.min(limit, RaceDriver.MAX_TARGET)
     end
 
+    if reversalShare then
+        -- Flicks: a curve followed (straight away or after a short link) by one the other way
+        local segments = track.Segments
+        local segmentCount = #segments
+        local last = if track.Kind == "Circuit" then segmentCount else segmentCount - 1
+        for index = 1, last do
+            local first = segments[index]
+            if not first.Radius then continue end
+            local link = 0
+            local nextIndex = index % segmentCount + 1
+            local second = segments[nextIndex]
+            if not second.Radius and second.Length <= RaceDriver.REVERSAL_LINK and nextIndex ~= index then
+                link = second.Length
+                nextIndex = nextIndex % segmentCount + 1
+                second = segments[nextIndex]
+            end
+            if not second.Radius or second.Turn == first.Turn then continue end
+            local cap = reversalShare * math.min(
+                VehicleSimulator.GetCornerSpeed(vehicle, first.Radius, surface),
+                VehicleSimulator.GetCornerSpeed(vehicle, second.Radius :: number, surface)
+            ) * RaceDriver.CORNER_MARGIN
+            local junction = first.Start + first.Length
+            -- The whole first curve, so the braking is done upright before it (braking while
+            -- leaned unloads the rear just when the flick needs it)
+            local from = first.Start
+            local to = second.Start + second.Length -- and the whole second, which starts with the bike running wide
+            for distance = from, to, step do
+                local lapDistance = if track.Kind == "Circuit" then Track.GetLapDistance(track, distance) else math.clamp(distance, 0, track.Length)
+                local point = math.clamp(math.floor(lapDistance / step) + 1, 1, count)
+                speeds[point] = math.min(speeds[point], cap)
+            end
+        end
+    end
+
     -- Braking: walk backwards so every point can be slowed down for what follows. Circuits wrap,
     -- so the walk goes round twice to carry the first corner's braking onto the end of the lap.
-    local deceleration = RaceDriver.BRAKE_FRACTION * vehicle.TireFriction * (surface or 1) * GRAVITY
+    local braking = deceleration or RaceDriver.BRAKE_FRACTION * vehicle.TireFriction * (surface or 1) * GRAVITY
     local passes = if track.Kind == "Circuit" then 2 else 1
     for _ = 1, passes do
         for index = count, 1, -1 do
@@ -67,7 +105,7 @@ function RaceDriver.BuildProfile(vehicle: VehicleConfiguration, track: TrackType
                 if track.Kind ~= "Circuit" then continue end
                 nextIndex = 1
             end
-            local reachable = math.sqrt(speeds[nextIndex] ^ 2 + 2 * deceleration * step)
+            local reachable = math.sqrt(speeds[nextIndex] ^ 2 + 2 * braking * step)
             if reachable < speeds[index] then speeds[index] = reachable end
         end
     end

@@ -27,6 +27,22 @@ VehicleModelConfig.Mounts = table.freeze({
         WheelF = Vector3.new(0.0000, 0.6850, 0.3000),
         WheelR = Vector3.new(0.0000, -0.6850, 0.3150),
     }),
+    CHASSIS_SUPERBIKE = table.freeze({
+        WheelF = Vector3.new(0.0000, 0.7300, 0.3000),
+        WheelR = Vector3.new(0.0000, -0.7300, 0.3150),
+    }),
+    CHASSIS_SUPERSPORT636 = table.freeze({
+        WheelF = Vector3.new(0.0000, 0.7000, 0.3000),
+        WheelR = Vector3.new(0.0000, -0.7000, 0.3150),
+    }),
+    CHASSIS_SUPERBIKE_CP4 = table.freeze({
+        WheelF = Vector3.new(0.0000, 0.7025, 0.3000),
+        WheelR = Vector3.new(0.0000, -0.7025, 0.3150),
+    }),
+    CHASSIS_SUPERSPORT749 = table.freeze({
+        WheelF = Vector3.new(0.0000, 0.7040, 0.3000),
+        WheelR = Vector3.new(0.0000, -0.7040, 0.3150),
+    }),
 })
 
 -- Tyre meshes: width and rim radius (m) so the rim can be sized to fit
@@ -40,12 +56,16 @@ VehicleModelConfig.Tyres = table.freeze({
     TYRE_BIKE_SLICK = table.freeze({ Width = 0.19, FrontWidth = 0.125, RimRadius = 0.216 }),
 })
 
-VehicleModelConfig.RIMS = table.freeze({ "RIM_CAR_SPOKE5", "RIM_CAR_MESH", "RIM_CAR_DISH", "RIM_BIKE_SPLIT" })
+VehicleModelConfig.RIMS = table.freeze({ "RIM_CAR_SPOKE5", "RIM_CAR_MESH", "RIM_CAR_DISH", "RIM_BIKE_SPLIT", "RIM_BIKE_SEVEN", "RIM_BIKE_SIX", "RIM_BIKE_TEN", "RIM_BIKE_TRI" })
 
 VehicleModelConfig.DefaultRims = table.freeze({
     CHASSIS_HATCH_FWD = "RIM_CAR_SPOKE5",
     CHASSIS_COUPE_RWD = "RIM_CAR_MESH",
     CHASSIS_SUPERSPORT = "RIM_BIKE_SPLIT",
+    CHASSIS_SUPERBIKE = "RIM_BIKE_SEVEN",
+    CHASSIS_SUPERSPORT636 = "RIM_BIKE_SIX",
+    CHASSIS_SUPERBIKE_CP4 = "RIM_BIKE_TEN",
+    CHASSIS_SUPERSPORT749 = "RIM_BIKE_TRI",
 })
 
 return VehicleModelConfig

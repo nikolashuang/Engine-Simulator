@@ -18,8 +18,8 @@
       with a steady tone and level; replaced "Car-Engine-Loop" (80317022777602), which sounded poor
     - Motorcycle (600 inline-4): the LiterInline4 sound, scaled to its rev limit. Earlier "zx6r
       sound idle" by hopeicanredem11 (94272339716686) still loads if wanted
-    - LiterInline4: idle (88677715613122) plus a chain of 14 loops cut along Nikolas's own dyno pull
-      (i4-pull-01..14), all his own inline-4 recordings, cleaned. Earlier
+    - LiterInline4: idle (88677715613122) plus a chain of 27 loops cut along Nikolas's own dyno pull
+      (i4-pull2-01..27), all his own inline-4 recordings, cleaned. Earlier
       "s1000rr idle" and "s1000rr rev" by Scy_Logic (129062055878520, 82915762361351) still load
     - LiterCrossplane4: idle (116926040657333) and high revs (132399797484579) from Nikolas's
       own R1 recordings, cleaned; mid "R1 Rev" by cuteboyesan (117474155086057). Earlier idle "Yamaha R1
@@ -238,11 +238,14 @@ EngineSoundConfig.LiterInline4 = Profile({
     LoopStart = 0,
     LoopEnd = 9.9894,
     Seamless = true,
-    -- Nikolas's own dyno pull (2026-12-19): 14 loops cut along one steady climb, 15% apart in rpm.
+    -- Nikolas's own dyno pull (2026-12-19): 27 loops cut along one steady climb, 7% apart in rpm.
     -- Each is flattened to one pitch and one loudness and cut to whole engine cycles (art/export/audio/
-    -- i4-pull-NN.flac). Neighbours are so close in pitch that the tone climbs without the up-down
+    -- i4-pull2-NN.flac). Neighbours are so close in pitch that the tone climbs without the up-down
     -- Nikolas heard when three far-apart recordings handed over. RecordedRpm = measured firing Hz x 30.
-    -- Earlier rev layers, still loadable: 118715627295744, 74482253335575, 100569096096013
+    -- Earlier rev layers, still loadable: 118715627295744, 74482253335575, 100569096096013, and the
+    -- 15%-apart chain i4-pull-01..14 (84862229444196 ... 118764658668993)
+    -- Loops 16-27 are i4-pull3-NN: the same cuts with their tone evened onto a straight trend, so the
+    -- brightness no longer jumps up and down between loops near the top (Nikolas, 2026-12-19)
     Chain = {
         UpperLayer({ -- The idle loop above, played alone at idle
             Asset = "rbxassetid://88677715613122",
@@ -254,20 +257,33 @@ EngineSoundConfig.LiterInline4 = Profile({
             LoopEnd = 9.9894,
             Seamless = true,
         }),
-        PullLayer("84862229444196", 2159, 0.333333),
-        PullLayer("129225637695527", 2484, 0.289864),
-        PullLayer("76468611059291", 2860, 0.252041),
-        PullLayer("107664109980449", 3286, 0.219161),
-        PullLayer("109713671453143", 3776, 0.190590),
-        PullLayer("110218872088786", 4339, 0.193356),
-        PullLayer("99181107129795", 4981, 0.168118),
-        PullLayer("122577403708508", 5751, 0.146190),
-        PullLayer("79665012030593", 6606, 0.145283),
-        PullLayer("87832852003404", 7576, 0.142132),
-        PullLayer("98416693894143", 8738, 0.137324),
-        PullLayer("112957777580811", 9986, 0.143288),
-        PullLayer("125257112724824", 11481, 0.145374),
-        PullLayer("118764658668993", 12180, 0.147052),
+        PullLayer("103027983428098", 2159, 0.333333),
+        PullLayer("116399679945857", 2311, 0.311519),
+        PullLayer("82386503107727", 2473, 0.291156),
+        PullLayer("90331394068055", 2647, 0.272109),
+        PullLayer("136733347489598", 2834, 0.254308),
+        PullLayer("92864916918423", 3035, 0.237664),
+        PullLayer("119892003979597", 3244, 0.222109),
+        PullLayer("129895903509684", 3466, 0.207574),
+        PullLayer("135879248369125", 3712, 0.194014),
+        PullLayer("106176692008029", 3969, 0.181315),
+        PullLayer("106534299799093", 4249, 0.197687),
+        PullLayer("131441555906222", 4538, 0.184762),
+        PullLayer("73903273443574", 4865, 0.172676),
+        PullLayer("117979828267069", 5186, 0.161383),
+        PullLayer("86818183650632", 5570, 0.150816),
+        PullLayer("87994058335867", 5956, 0.140952),
+        PullLayer("129086374903063", 6377, 0.150544),
+        PullLayer("100031604534309", 6818, 0.140703),
+        PullLayer("74713000111895", 7308, 0.131497),
+        PullLayer("89915676310998", 7771, 0.138254),
+        PullLayer("108160112667521", 8348, 0.143560),
+        PullLayer("86954840785637", 8933, 0.134172),
+        PullLayer("85417172694728", 9520, 0.137937),
+        PullLayer("123328004434568", 10196, 0.140635),
+        PullLayer("124690034730400", 10960, 0.142381),
+        PullLayer("119187051652365", 11677, 0.143311),
+        PullLayer("92659258191466", 12180, 0.147052),
     },
 })
 

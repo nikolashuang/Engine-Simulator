@@ -35,9 +35,7 @@ export type BuiltVehicle = {
 }
 
 -- Chassis without their own meshes yet use the nearest shell
-local CHASSIS_STAND_IN = {
-    CHASSIS_SUPERBIKE = "CHASSIS_SUPERSPORT",
-}
+local CHASSIS_STAND_IN: { [string]: string } = {}
 
 local STAND_IN_COLORS = {
     Body = Color3.fromRGB(200, 70, 50),

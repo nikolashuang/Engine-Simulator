@@ -8,7 +8,8 @@
     that comes from here.
 
     A profile with a Chain plays that list instead: many loops cut along one rev sweep, each
-    blending into the next around the rpm it was recorded at, so the tone climbs without steps.
+    sounding alone around the rpm it was recorded at and switching to the next with a short fade.
+    Neighbours come from one recording, so playing two together would comb-filter into a swell.
 
     Otherwise up to four layers: the profile's own loop (low, recorded near idle) and optional Mid, High
     and Top loops. Each crossfades in with equal power as rpm rises through its BlendStart..
@@ -69,6 +70,8 @@ export type Voice = {
     High: LoopState,
     Top: LoopState,
     Chain: { LoopState }, -- One per profile.Chain layer; empty for profiles without a chain
+    ChainIndex: number, -- The chain layer sounding now
+    ChainGains: { number }, -- Each chain layer's fade, 0 to 1
     Level: number, -- Smoothed loudness before the crossfade gains
     Equalizer: AudioEqualizer,
     Profile: SoundProfile?,
@@ -89,6 +92,9 @@ local SMOOTHING_RATE = 12 -- 1/s, how fast loudness and tone follow the engine (
 local OVERRUN_FROM_FRACTION = 0.2 -- Treble cut on overrun starts above this share of the rev limit
 local BLOW_OFF_FROM_THROTTLE = 0.5 -- Throttle must have been above this...
 local BLOW_OFF_TO_THROTTLE = 0.15 -- ...and drop below this in one step for a blow-off
+local CHAIN_WARM_LAYERS = 2 -- Chain layers on each side of the sounding ones kept playing silently
+local CHAIN_SWITCH_TIME = 0.025 -- s, fade from one chain layer to the next; short, as the two cancel partly mid-fade
+local CHAIN_HYSTERESIS = 0.01 -- Share of rpm past the midpoint between two chain layers before switching
 
 local EngineAudio = {}
 
@@ -129,7 +135,10 @@ local function NewLoop(folder: Folder, equalizer: AudioEqualizer, name: string):
     return { Players = players, Active = 1, Layer = nil }
 end
 
-function EngineAudio.New(parent: Instance): Voice
+-- With an emitter part the engine is heard from that part (other riders), through the camera's
+-- default listener (SoundService.DefaultListenerLocation = Camera); without one it plays straight
+-- to the speakers (the player's own engine).
+function EngineAudio.New(parent: Instance, emitterPart: BasePart?): Voice
     local folder = Instance.new("Folder")
     folder.Name = "EngineAudio"
 
@@ -141,9 +150,17 @@ function EngineAudio.New(parent: Instance): Voice
     output.Parent = folder
     Connect(folder, equalizer, output)
 
-    local device = Instance.new("AudioDeviceOutput")
-    device.Parent = folder
-    Connect(folder, output, device)
+    if emitterPart then
+        local emitter = Instance.new("AudioEmitter")
+        emitter.Name = "EngineEmitter"
+        emitter.Parent = emitterPart
+        Connect(folder, output, emitter)
+        folder.Destroying:Connect(function() emitter:Destroy() end)
+    else
+        local device = Instance.new("AudioDeviceOutput")
+        device.Parent = folder
+        Connect(folder, output, device)
+    end
 
     local effects = EngineSoundConfig.Effects
     local voice = {
@@ -153,6 +170,8 @@ function EngineAudio.New(parent: Instance): Voice
         High = NewLoop(folder, equalizer, "High"),
         Top = NewLoop(folder, equalizer, "Top"),
         Chain = {},
+        ChainIndex = 1,
+        ChainGains = {},
         Level = 0,
         Equalizer = equalizer,
         Profile = nil,
@@ -214,6 +233,8 @@ function EngineAudio.SetProfile(voice: Voice, profile: SoundProfile)
         end
     end
     voice.Chain = {}
+    voice.ChainIndex = 1
+    voice.ChainGains = {}
     if profile.Chain then
         local equalizer = voice.Equalizer
         for index, layer in profile.Chain do
@@ -326,15 +347,18 @@ local function UpdateLoop(loop: LoopState, layer: LoopLayer): (number, number)
     return math.cos(progress * math.pi / 2), math.sin(progress * math.pi / 2)
 end
 
--- Pitches, plays and sets the loudness of one layer; a layer at zero gain is stopped
-local function DriveLoop(loop: LoopState, rpm: number, level: number)
+-- Pitches, plays and sets the loudness of one layer; a layer at zero gain is stopped, unless it is
+-- kept warm: playing silently so it is already sounding when its gain comes up (an AudioPlayer takes
+-- a moment to start, which left a gap in the middle of a chain handover)
+local function DriveLoop(loop: LoopState, rpm: number, level: number, keepWarm: boolean?)
     local layer = loop.Layer
     if not layer then return end
 
-    if level <= 0.001 then
+    if level <= 0.001 and not keepWarm then
         if loop.Players[loop.Active].IsPlaying then StopLoop(loop) end
         return
     end
+    level = math.max(level, 0)
 
     local speed = math.clamp(rpm / layer.RecordedRpm, layer.MinPlaybackSpeed, layer.MaxPlaybackSpeed)
     local pitchCurve = layer.PitchCurve
@@ -382,34 +406,41 @@ function EngineAudio.Update(voice: Voice, sound: EngineSoundInput, dt: number)
     -- A profile pitched for one rev limit sounds the same at the same share of another
     local scaledRpm = if profile.ReferenceMaxRpm then sound.Rpm * profile.ReferenceMaxRpm / sound.MaxRpm else sound.Rpm
 
-    -- Chain: closely spaced recordings along one rev sweep. Between two neighbours the sound
-    -- crossfades over the middle half of the gap (in log rpm), so each plays near its own pitch.
+    -- Chain: closely spaced recordings along one rev sweep; the one nearest the rpm (in log rpm) sounds,
+    -- so each plays within half a gap of its own pitch.
     local chain = profile.Chain
     if chain then
         local count = #chain
-        local gains = table.create(count, 0)
         local function Center(index: number): number
             local layer = chain[index]
             return layer.CenterRpm or layer.RecordedRpm
         end
-        if scaledRpm <= Center(1) then
-            gains[1] = 1
-        elseif scaledRpm >= Center(count) then
-            gains[count] = 1
-        else
-            for index = 1, count - 1 do
-                local lower, upper = Center(index), Center(index + 1)
-                if scaledRpm < upper then
-                    local u = math.log(scaledRpm / lower) / math.log(upper / lower)
-                    local share = math.clamp((u - 0.25) / 0.5, 0, 1)
-                    gains[index] = math.cos(share * math.pi / 2)
-                    gains[index + 1] = math.sin(share * math.pi / 2)
-                    break
-                end
+        -- One layer sounds at a time. Neighbours are cut from the same recording, so two of them
+        -- together comb-filter (they swell and cancel by turns); a switch is a short fade in time instead.
+        local current = math.clamp(voice.ChainIndex, 1, count)
+        while current < count and scaledRpm > math.sqrt(Center(current) * Center(current + 1)) * (1 + CHAIN_HYSTERESIS) do
+            current += 1
+        end
+        while current > 1 and scaledRpm < math.sqrt(Center(current - 1) * Center(current)) * (1 - CHAIN_HYSTERESIS) do
+            current -= 1
+        end
+        voice.ChainIndex = current
+        local gains = voice.ChainGains
+        local step = dt / CHAIN_SWITCH_TIME
+        for index = 1, count do
+            local target = if index == current then 1 else 0
+            local gain = gains[index] or 0
+            gains[index] = if gain < target then math.min(gain + step, target) else math.max(gain - step, target)
+        end        local first, last = count, 1
+        for index = 1, count do
+            if gains[index] > 0 then
+                first = math.min(first, index)
+                last = math.max(last, index)
             end
         end
         for index, loop in voice.Chain do
-            DriveLoop(loop, scaledRpm, voice.Level * gains[index])
+            local warm = index >= first - CHAIN_WARM_LAYERS and index <= last + CHAIN_WARM_LAYERS
+            DriveLoop(loop, scaledRpm, voice.Level * gains[index], warm)
         end
         return
     end

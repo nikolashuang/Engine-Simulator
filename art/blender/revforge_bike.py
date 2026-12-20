@@ -39,7 +39,8 @@ BLUE_A = [(0.166, 0.84), (0.33, 0.80), (0.5, 0.77), (0.62, 0.74), (0.69, 0.715),
 BLUE_B = [(0.225, 0.745), (0.30, 0.63), (0.30, 0.60)]
 WHITE_A = [(0.10, 0.752), (0.222, 0.745), (0.30, 0.60), (0.335, 0.50), (0.29, 0.50), (0.20, 0.62)]
 WHITE_B = [(0.345, 0.50), (0.47, 0.53), (0.53, 0.555), (0.40, 0.56), (0.36, 0.52)]
-HEADLIGHT = [(0.670, 0.826), (0.765, 0.803), (0.772, 0.79), (0.760, 0.755), (0.72, 0.758), (0.688, 0.785), (0.672, 0.80)]
+HEADLIGHT_LIP = [(0.762, 0.752), (0.705, 0.748), (0.683, 0.776), (0.675, 0.770), (0.699, 0.735), (0.758, 0.737)]
+HEADLIGHT = [(0.670, 0.826), (0.765, 0.803), (0.772, 0.79), (0.760, 0.75), (0.705, 0.746), (0.682, 0.775), (0.672, 0.80)]
 NAVY = [(0.33, 0.80), (0.5, 0.77), (0.62, 0.74), (0.69, 0.715), (0.65, 0.685), (0.56, 0.705), (0.42, 0.74), (0.30, 0.775)]
 
 TANK_BLUE = [(-0.2, 0.80), (-0.1, 0.805), (0.02, 0.862), (0.166, 0.84), (0.166, 0.79), (0.03, 0.822), (-0.03, 0.80), (-0.1, 0.775), (-0.2, 0.77)]
@@ -52,18 +53,18 @@ TAIL = [
     (-0.95, 1.015, "c"), (-0.86, 1.0, "c"), (-0.86, 0.985, "c"), (-0.70, 0.96), (-0.58, 0.94, "c"), (-0.565, 0.93),
     (-0.51, 0.865, "c"), (-0.5, 0.79, "c"), (-0.35, 0.772), (-0.2, 0.765, "c"),
 ]
-TAIL_TOP = K.Curve([(-0.952, 1.012), (-0.86, 1.0), (-0.80, 0.975), (-0.70, 0.96), (-0.58, 0.94), (-0.565, 0.93), (-0.51, 0.865), (-0.495, 0.80), (-0.35, 0.775), (-0.2, 0.768), (-0.19, 0.79), (0.02, 0.748)])
+TAIL_TOP = K.Curve([(-0.952, 1.015), (-0.86, 1.003), (-0.80, 0.993), (-0.70, 0.977), (-0.58, 0.952), (-0.565, 0.935), (-0.51, 0.865), (-0.495, 0.80), (-0.35, 0.775), (-0.2, 0.768), (-0.19, 0.79), (0.02, 0.748)])
 TAIL_BOTTOM = K.Curve([(-0.952, 0.985), (-0.90, 0.975), (-0.80, 0.935), (-0.686, 0.90), (-0.62, 0.858), (-0.57, 0.816), (-0.5, 0.753), (-0.39, 0.72), (-0.30, 0.672), (-0.205, 0.60), (-0.1, 0.672), (0.02, 0.742)])
-UNDERTRAY = [(-0.93, 0.955), (-0.93, 0.875), (-0.76, 0.85), (-0.62, 0.80), (-0.48, 0.74), (-0.57, 0.83), (-0.686, 0.91), (-0.80, 0.945)]
+UNDERTRAY = [(-0.93, 0.955), (-0.93, 0.875), (-0.76, 0.868), (-0.62, 0.822), (-0.50, 0.755), (-0.57, 0.83), (-0.686, 0.91), (-0.80, 0.945)]
 COWL_LINING = [(0.335, 0.82), (0.59, 0.805), (0.63, 0.84), (0.61, 0.91), (0.555, 0.995), (0.41, 1.03), (0.40, 0.95), (0.36, 0.90)]
 REAR_INNER = [(-0.355, 0.63), (-0.21, 0.64), (-0.21, 0.33), (-0.355, 0.33)]
 PEG_BRACKET = [(-0.566, 0.666), (-0.545, 0.682), (-0.32, 0.692), (-0.31, 0.668), (-0.47, 0.635), (-0.505, 0.585), (-0.53, 0.60)]
 PEG_BRACKET_HOLE = [(-0.535, 0.662), (-0.40, 0.668), (-0.48, 0.648), (-0.515, 0.625)]
 FRAME = [(0.166, 0.792), (0.028, 0.822), (-0.03, 0.76), (-0.215, 0.63), (-0.225, 0.33), (-0.10, 0.33), (-0.10, 0.58), (0.0, 0.63), (0.076, 0.696)]
 SWINGARM = [(-0.24, 0.50), (-0.36, 0.535), (-0.60, 0.415), (-0.735, 0.35), (-0.745, 0.265), (-0.66, 0.255), (-0.45, 0.30), (-0.28, 0.36), (-0.20, 0.42)]
-SWINGARM_HOLE = [(-0.52, 0.385), (-0.42, 0.425), (-0.40, 0.37), (-0.50, 0.345)]
+SWINGARM_HOLE = [(-0.565, 0.372), (-0.50, 0.408), (-0.425, 0.435), (-0.395, 0.412), (-0.42, 0.372), (-0.50, 0.348)]
 HEEL_PLATE = [(-0.35, 0.51), (-0.30, 0.52), (-0.24, 0.44), (-0.17, 0.41), (-0.17, 0.385), (-0.26, 0.37), (-0.30, 0.33), (-0.335, 0.36), (-0.31, 0.44)]
-FENDER_LEG = [(0.60, 0.585), (0.665, 0.60), (0.745, 0.335), (0.695, 0.31), (0.635, 0.50)]
+FENDER_LEG = [(0.60, 0.585), (0.665, 0.60), (0.742, 0.565), (0.738, 0.44), (0.724, 0.335), (0.694, 0.322), (0.650, 0.437), (0.606, 0.511)]
 
 # Widths. The fairing is one surface x = FairingWidth(y, z): a plan taper along y, a belly-to-shoulder
 # profile in z, and above the shoulder line a superellipse crown that closes over the nose under the screen.
@@ -81,6 +82,18 @@ SHOULDER = 0.80
 PAD = [(0.012, 0.628), (0.10, 0.728), (0.205, 0.722), (0.135, 0.615), (0.085, 0.585)]
 
 
+def _segDist(p, a, b):
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    t = min(max(((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy), 0.0), 1.0)
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def _edgeDist(p, poly):
+    return min(_segDist(p, poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly)))
+
+
 def FairingWidth(y, z):
     w = _fairY(y) * _fairZ(z)
     if y > 0.36 and z > SHOULDER:
@@ -91,7 +104,7 @@ def FairingWidth(y, z):
         w += (min(CREASE_W(y), w) - w) * fade * s ** 1.4
     if K.Inside((y, z), PAD):
         # Raised facet behind the white stripe
-        w += 0.007
+        w += 0.007 * min(_edgeDist((y, z), PAD) / 0.012, 1.0)
     if y < 0.44:
         # Belly line: the lower fairing steps in under a crease
         w -= 0.016 * min(max((0.475 - z) / 0.018, 0.0), 1.0) * min(max((0.44 - y) / 0.03, 0.0), 1.0)
@@ -102,9 +115,17 @@ def FairingWidth(y, z):
     if y > 0.60 and z < 0.87:
         # Headlight face: below the brow the plan pinches toward the narrow centre intake at the leading edge
         edge = 0.75 + 0.03 * min(max((z - 0.72) / 0.08, 0.0), 1.6)
-        pinch = 0.012 + 0.03 * min(max((z - 0.72) / 0.08, 0.0), 1.0) + 1.55 * max(edge - y, 0.0)
+        pinch = 0.024 + 0.024 * min(max((z - 0.72) / 0.08, 0.0), 1.0) + 1.55 * max(edge - y, 0.0)
         blend = min(max((0.87 - z) / 0.05, 0.0), 1.0)
         w = min(w, pinch * blend + w * (1 - blend))
+        if K.Inside((y, z), HEADLIGHT):
+            # Lens sits back under the brow
+            w -= 0.013 * min(_edgeDist((y, z), HEADLIGHT) / 0.007, 1.0)
+        else:
+            # Brow: a ridge along the top edge of the lens
+            d = _segDist((y, z), HEADLIGHT[0], HEADLIGHT[1])
+            if z > 0.79 and d < 0.016:
+                w += 0.006 * (1 - d / 0.016) ** 0.7
     return w
 
 
@@ -122,7 +143,7 @@ def HoodArc(y, share, outer=4, inner=12):
     return right, centre, left
 
 
-_tailY = K.Curve([(-0.955, 0.03), (-0.92, 0.07), (-0.85, 0.105), (-0.70, 0.125), (-0.55, 0.14), (-0.40, 0.155), (-0.20, 0.165), (0.02, 0.17)])
+_tailY = K.Curve([(-0.955, 0.055), (-0.93, 0.085), (-0.85, 0.112), (-0.70, 0.13), (-0.55, 0.145), (-0.40, 0.155), (-0.20, 0.165), (0.02, 0.17)])
 
 
 def TailWidth(y, z):
@@ -160,7 +181,7 @@ def BuildBody(col):
     parts = []
     # One mesh per side keeps each under the game importer's triangle limit
     for side, tag in ((1, "R"), (-1, "L")):
-        parts.append(K.SidePanel("Fairing" + tag, K.Mixed(FAIRING, 0.012), FairingWidth, "Paint", col, holes=[VENT_LOW, K.Smooth(VENT_HIGH, 0.012, closed=True)], lip=0.014, roll=0.022, res=0.0085, regions=[(NAVY, "PaintNavy"), (BLUE_A, "PaintBlue"), (BLUE_B, "PaintBlue"), (WHITE_A, "PaintWhite"), (WHITE_B, "PaintWhite"), (HEADLIGHT, "Lens")], sides=(side,)))
+        parts.append(K.SidePanel("Fairing" + tag, K.Mixed(FAIRING, 0.012), FairingWidth, "Paint", col, holes=[VENT_LOW, K.Smooth(VENT_HIGH, 0.012, closed=True)], lip=0.014, roll=0.022, res=0.0085, regions=[(NAVY, "PaintNavy"), (BLUE_A, "PaintBlue"), (BLUE_B, "PaintBlue"), (WHITE_A, "PaintWhite"), (WHITE_B, "PaintWhite"), (HEADLIGHT, "Lens"), (HEADLIGHT_LIP, "Plastic")], sides=(side,)))
     rings = []
     for i in range(81):
         y = -0.952 + 0.97 * i / 80
@@ -175,22 +196,50 @@ def BuildBody(col):
 
     # Screen and hood: arcs between the cowl creases. Clear screen up top, painted hood with a centre stripe below
     screenShare = K.Curve([(0.40, 0.97), (0.52, 0.95), (0.60, 0.88), (0.66, 0.70)])
-    stripeShare = K.Curve([(0.64, 0.34), (0.70, 0.28), (0.76, 0.24), (0.79, 0.24)])
+    stripeShare = K.Curve([(0.64, 0.50), (0.70, 0.38), (0.76, 0.30), (0.79, 0.30)])
     upper = [HoodArc(0.40 + 0.25 * i / 30, screenShare(0.40 + 0.25 * i / 30)) for i in range(31)]
     lower = [HoodArc(0.65 + 0.137 * i / 20, stripeShare(0.65 + 0.137 * i / 20)) for i in range(21)]
     parts.append(K.Loft("Screen", [arc[1] for arc in upper], "Glass", col, closed=False))
     parts.append(K.Loft("CowlRight", [arc[0] for arc in upper], "Paint", col, closed=False))
     parts.append(K.Loft("CowlLeft", [arc[2] for arc in upper], "Paint", col, closed=False))
-    parts.append(K.Loft("HoodStripe", [[(x, y, z + 0.0016) for x, y, z in arc[1]] for arc in lower], "PaintBlue", col, closed=False))
+    parts.append(K.Loft("HoodStripe", [[(x, y, z + 0.0016) for x, y, z in arc[1]] for arc in lower], "PaintNavy", col, closed=False))
     pins = [HoodArc(0.65 + 0.137 * i / 20, stripeShare(0.65 + 0.137 * i / 20) + 0.07) for i in range(21)]
     parts.append(K.Loft("HoodPin", [[(x, y, z + 0.0008) for x, y, z in arc[1]] for arc in pins], "PaintWhite", col, closed=False))
+    # Intake mouth reaching up into the hood, with the painted beak between its two peaks
+    for side in (1, -1):
+        mouth = []
+        for i in range(13):
+            t = i / 12
+            ys = 0.752 + 0.037 * t
+            zc, rise = COWL_TOP(ys), HOOD_RISE(ys)
+            w = min(CREASE_W(ys), _fairY(ys) * _fairZ(zc))
+            inner = max(0.03 * (1 - t / 0.85), 0.0015)
+            outer = min(0.03 + 0.024 * t ** 0.6, w * 0.97)
+            inner = min(inner, outer - 0.001)
+            row = []
+            for j in range(5):
+                u = side * (inner + (outer - inner) * j / 4) / w
+                row.append((w * u, ys + 0.02 * (1 - u * u), zc + rise * (1 - abs(u) ** 2.4) + 0.0026))
+            mouth.append(row)
+        parts.append(K.Loft("IntakeTop", mouth, "Plastic", col, closed=False))
     parts.append(K.Loft("HoodRight", [arc[0] for arc in lower], "Paint", col, closed=False))
     parts.append(K.Loft("HoodLeft", [arc[2] for arc in lower], "Paint", col, closed=False))
     # Chin under the nose and the belly pan floor
-    parts.append(K.Sweep("NoseIntake", [(0.78, 0.80), (0.765, 0.76), (0.75, 0.72)], lambda t, s: K.Arch(max(FairingWidth(0.78 - 0.03 * t, 0.80 - 0.08 * t), 0.01) , -0.006, 6), "Plastic", col))
+    parts.append(K.Sweep("NoseIntake", [(0.786, 0.803), (0.771, 0.76), (0.756, 0.716)], lambda t, s: K.Arch(0.052 - 0.02 * t, 0.024 - 0.006 * t, 10), "Plastic", col))
+    parts.append(K.Sweep("Beak", [(0.789, 0.806), (0.785, 0.787), (0.778, 0.768)], lambda t, s: K.Arch(0.012 * (1 - t) ** 1.3 + 0.0015, 0.003, 4), "Paint", col))
     chin = K.Curve([(0.0, 0.75), (0.49, 0.65), (1.0, 0.575)])
     chinZ = K.Curve([(0.0, 0.72), (0.49, 0.69), (1.0, 0.655)])
     parts.append(K.Sweep("Chin", [(0.75, 0.72), (0.65, 0.69), (0.575, 0.655)], lambda t, s: K.Arch(max(FairingWidth(chin(t), chinZ(t)), 0.01), 0.0, 8), "Paint", col))
+    # Mouth: the fairing's front edge returns inward below the chin, hiding most of the radiator
+    mouthEdge = K.Smooth([(0.575, 0.655), (0.54, 0.59), (0.47, 0.52), (0.425, 0.47), (0.412, 0.42), (0.405, 0.34)], 0.02)
+    for side in (1, -1):
+        rows = []
+        for i, (y, z) in enumerate(mouthEdge):
+            t = i / (len(mouthEdge) - 1)
+            w = FairingWidth(y - 0.012, z)
+            depth = 0.085 - 0.04 * t
+            rows.append([(side * (w - 0.001 - depth * u), y - 0.012 - 0.03 * u * u, z) for u in (0.0, 0.2, 0.45, 0.72, 1.0)])
+        parts.append(K.Loft("MouthLip", rows, "Paint", col, closed=False))
     bellyPath = [(-0.383, 0.216), (-0.32, 0.165), (0.0, 0.163), (0.366, 0.166), (0.385, 0.185)]
     parts.append(K.Sweep("Belly", bellyPath, lambda t, s: K.Arch(FairingWidth(-0.383 + 0.768 * t, 0.166), 0.0, 8), "Paint", col))
 
@@ -205,13 +254,26 @@ def BuildBody(col):
     parts.append(K.SidePanel("TankStripe", TANK_BLUE, TankX, "PaintBlue", col, lip=0.0, res=0.008))
     parts.append(K.SidePanel("TankPin", TANK_WHITE, TankX, "PaintWhite", col, lip=0.0, res=0.008))
 
-    parts.append(K.Lathe("FuelCapCore", [(0.002, 0.0), (0.0055, 0.004), (0.0055, 0.027), (0.002, 0.029)], (0, 0), "Frame", col, segments=28))
+    parts.append(K.Lathe("FuelCapCore", [(0.002, 0.0), (0.0055, 0.004), (0.0055, 0.027), (0.002, 0.029)], (0, 0), "Metal", col, segments=28))
     parts[-1].matrix_world = Matrix.Translation((0, 0.17, 0.966)) @ Matrix.Rotation(math.radians(-8), 4, "X") @ Matrix.Rotation(math.radians(90), 4, "Y")
     parts.append(K.Lathe("FuelCap", [(0.0, 0.027), (0.004, 0.029), (0.0045, 0.043), (0.0, 0.047)], (0, 0), "Metal", col, segments=32))
     cap = parts[-1]
     cap.matrix_world = Matrix.Translation((0, 0.17, 0.966)) @ Matrix.Rotation(math.radians(-8), 4, "X") @ Matrix.Rotation(math.radians(90), 4, "Y")
+    capFrame = cap.matrix_world.copy()
+    for k in range(7):
+        a = 2 * math.pi * (k + 0.5) / 7
+        bolt = K.Tube("FuelCapBolt", [(0.003, 0.037 * math.cos(a), 0.037 * math.sin(a)), (0.0062, 0.037 * math.cos(a), 0.037 * math.sin(a))], 0.0035, "Frame", col, segments=8)
+        bolt.matrix_world = capFrame
+        parts.append(bolt)
+    flap = K.Box("FuelCapFlap", (0.0055, 0.0, 0.006), (0.003, 0.03, 0.022), "Frame", col, bevel=0.001)
+    flap.matrix_world = capFrame
+    parts.append(flap)
     for side in (1, -1):
-        parts.append(K.Tube("Signal", [(side * 0.20, 0.585, 0.67), (side * 0.265, 0.585, 0.67)], lambda t: 0.012 + 0.006 * math.sin(math.pi * t), "Amber", col, segments=10, step=0.01))
+        sx = FairingWidth(0.665, 0.85)
+        parts.append(K.Tube("SignalStalk", [(side * (sx - 0.015), 0.665, 0.85), (side * (sx + 0.03), 0.662, 0.852)], 0.007, "Plastic", col, segments=10))
+        parts.append(K.Ellipsoid("Signal", (side * (sx + 0.05), 0.662, 0.853), (0.03, 0.02, 0.013), "Amber", col, power=2.6))
+        for ly, lz, lr in ((0.738, 0.781, 0.011), (0.712, 0.79, 0.009)):
+            parts.append(K.Ellipsoid("HeadlightLed", (side * (FairingWidth(ly, lz) - 0.004), ly, lz), (lr, lr, lr), "Chrome", col, power=2.0))
     # Seats
     seatPath = [(-0.195, 0.823), (-0.25, 0.825), (-0.35, 0.835), (-0.45, 0.852), (-0.515, 0.868)]
     seatW = K.Curve([(0.0, 0.10), (0.3, 0.125), (0.7, 0.155), (1.0, 0.15)])
@@ -220,21 +282,21 @@ def BuildBody(col):
         w = seatW(t)
         return [(-w, 0.065), (-w, 0.02), (-w * 0.85, 0.0), (-w * 0.4, -0.006), (w * 0.4, -0.006), (w * 0.85, 0.0), (w, 0.02), (w, 0.065)]
     parts.append(K.Sweep("Seat", seatPath, SeatSection, "Seat", col, closed=True, caps=True))
-    pillionPath = [(-0.575, 0.955), (-0.60, 0.983), (-0.70, 0.992), (-0.80, 0.998), (-0.86, 0.998)]
-    pw = K.Curve([(0.0, 0.10), (0.5, 0.095), (1.0, 0.075)])
+    pillionPath = [(-0.865, 0.99), (-0.80, 0.982), (-0.70, 0.968), (-0.59, 0.948), (-0.572, 0.935)]  # Runs forward so the pad builds upward
+    pw = K.Curve([(0.0, 0.085), (0.5, 0.108), (1.0, 0.115)])
 
     def PillionSection(t, s):
         w = pw(t)
-        return [(-w, 0.055), (-w, 0.012), (-w * 0.8, 0.0), (w * 0.8, 0.0), (w, 0.012), (w, 0.055)]
+        return [(-0.5 * w, 0.027), (-0.85 * w, 0.02), (-w, 0.008), (-w, -0.012), (-w * 0.7, 0.0), (w * 0.7, 0.0), (w, -0.012), (w, 0.008), (0.85 * w, 0.02), (0.5 * w, 0.027), (0, 0.03)]
     parts.append(K.Sweep("Pillion", pillionPath, PillionSection, "Seat", col, closed=True, caps=True))
-    parts.append(K.Box("TailLight", (0, -0.948, 0.992), (0.07, 0.012, 0.03), "TailLight", col))
+    parts.append(K.Box("TailLight", (0, -0.948, 0.992), (0.11, 0.012, 0.03), "TailLight", col))
     return parts
 
 
 def BuildChassis(col):
     parts = []
     parts.append(K.SidePanel("Frame", FRAME, lambda y, z: 0.15, "Frame", col, lip=0.035, res=0.02))
-    parts.append(K.SidePanel("Swingarm", SWINGARM, lambda y, z: 0.145, "Frame", col, holes=[SWINGARM_HOLE], lip=0.04, res=0.02))
+    parts.append(K.SidePanel("Swingarm", K.Smooth(SWINGARM, 0.012, closed=True), lambda y, z: 0.145, "Frame", col, holes=[K.Smooth(SWINGARM_HOLE, 0.01, closed=True)], lip=0.04, roll=0.012, res=0.014))
     parts.append(K.SidePanel("RearInner", REAR_INNER, lambda y, z: 0.07, "Plastic", col, lip=0.07, res=0.03))
     parts.append(K.SidePanel("Subframe", [(-0.56, 0.75), (-0.33, 0.70), (-0.25, 0.62), (-0.40, 0.60), (-0.52, 0.66)], lambda y, z: 0.10, "Plastic", col, lip=0.02, res=0.02))
     parts.append(K.SidePanel("PegBracket", PEG_BRACKET, lambda y, z: 0.15, "Metal", col, holes=[PEG_BRACKET_HOLE], lip=0.012, res=0.01))
@@ -355,21 +417,26 @@ def BuildFront(col):
         parts.append(K.Tube("Clipon", [tuple(top), tuple(top.lerp(end, 0.45))], 0.012, "Frame", col, segments=10))
         parts.append(K.Tube("Grip", [tuple(top.lerp(end, 0.45)), tuple(end)], 0.017, "Seat", col, segments=12))
         parts.append(K.Tube("BarEnd", [tuple(end), tuple(end + (end - top).normalized() * 0.02)], 0.014, "Metal", col, segments=12))
+        parts.append(K.Box("Switchgear", tuple(top.lerp(end, 0.4)), (0.034, 0.042, 0.04), "Plastic", col, bevel=0.006))
         l0 = top.lerp(end, 0.4) + Vector((0, 0.04, 0.0))
         parts.append(K.Tube("Lever", [tuple(top.lerp(end, 0.4)), tuple(l0), tuple(end + Vector((0, 0.055, 0.0)))], 0.006, "Metal", col, segments=8))
         # Mirror
-        base = Vector((side * 0.14, 0.625, 0.955))
-        head = Vector((side * 0.31, 0.565, 1.05))
+        base = Vector((side * 0.145, 0.615, 0.975))
+        head = Vector((side * 0.29, 0.585, 1.045))
         parts.append(K.Tube("MirrorStalk", [tuple(base), tuple(base.lerp(head, 0.5) + Vector((0, 0, 0.015))), tuple(head)], 0.008, "Plastic", col, segments=8, step=0.03))
-        parts.append(K.Ellipsoid("Mirror", tuple(head + Vector((side * 0.055, 0, 0))), (0.085, 0.02, 0.045), "Plastic", col, power=5.0, rotation=Matrix.Rotation(side * math.radians(-28), 3, "Z")))
-        back = Matrix.Rotation(side * math.radians(-28), 3, "Z") @ Vector((0, -0.013, 0))
-        parts.append(K.Ellipsoid("MirrorGlass", tuple(head + Vector((side * 0.055, 0, 0)) + back), (0.076, 0.011, 0.037), "Chrome", col, power=5.0, rotation=Matrix.Rotation(side * math.radians(-28), 3, "Z")))
+        parts.append(K.Ellipsoid("Mirror", tuple(head + Matrix.Rotation(side * math.radians(-42), 3, "Z") @ Vector((side * 0.06, 0, 0))), (0.085, 0.022, 0.047), "Plastic", col, power=3.2, rotation=Matrix.Rotation(side * math.radians(-42), 3, "Z")))
+        back = Matrix.Rotation(side * math.radians(-42), 3, "Z") @ Vector((0, -0.013, 0))
+        parts.append(K.Ellipsoid("MirrorGlass", tuple(head + Matrix.Rotation(side * math.radians(-42), 3, "Z") @ Vector((side * 0.06, 0, 0)) + back), (0.074, 0.012, 0.038), "Chrome", col, power=3.2, rotation=Matrix.Rotation(side * math.radians(-42), 3, "Z")))
     parts.append(K.Tube("Axle", [(-0.12, FRONT_AXLE, FRONT_RADIUS), (0.12, FRONT_AXLE, FRONT_RADIUS)], 0.012, "Metal", col, segments=12))
     parts.append(K.Box("LowerClamp", ForkPoint(0.44), (0.27, 0.07, 0.035), "Frame", col, rotation=Matrix.Rotation(RAKE, 3, "X"), bevel=0.008))
     parts.append(K.Box("TopClamp", ForkPoint(0.645), (0.27, 0.075, 0.022), "Frame", col, rotation=Matrix.Rotation(RAKE, 3, "X"), bevel=0.006))
     parts.append(K.Tube("SteeringStem", [ForkPoint(0.42, 0, -0.03), ForkPoint(0.66, 0, -0.03)], 0.028, "Frame", col, segments=14))
-    parts.append(K.Box("CockpitFill", (0, 0.46, 0.855), (0.27, 0.27, 0.12), "Plastic", col, bevel=0.02))
+    parts.append(K.Ellipsoid("CockpitFill", (0, 0.45, 0.85), (0.14, 0.15, 0.075), "Plastic", col, power=2.6))
+    parts.append(K.Box("DashStay", (0, 0.50, 0.90), (0.07, 0.06, 0.09), "Plastic", col, bevel=0.008))
+    for side in (1, -1):
+        parts.append(K.Tube("Hose", [(side * 0.14, 0.44, 0.875), (side * 0.15, 0.50, 0.93), (side * 0.135, 0.55, 0.88), (side * 0.12, 0.50, 0.79), (side * 0.112, 0.485, 0.77)], 0.006, "Plastic", col, segments=6, step=0.03))
     parts.append(K.Box("Dash", (0, 0.515, 0.945), (0.20, 0.03, 0.09), "Plastic", col, rotation=Matrix.Rotation(math.radians(-55), 3, "X"), bevel=0.008))
+    parts.append(K.Box("CowlLiner", (0, 0.555, 0.925), (0.28, 0.02, 0.12), "Plastic", col, rotation=Matrix.Rotation(math.radians(-55), 3, "X"), bevel=0.006))
     # Cockpit: ignition, brake reservoir, instrument dial and side displays
     parts.append(K.Tube("Ignition", [ForkPoint(0.655, 0, -0.03), ForkPoint(0.685, 0, -0.03)], 0.02, "Plastic", col, segments=14))
     parts.append(K.Tube("Reservoir", [(0.15, 0.47, 0.895), (0.15, 0.47, 0.94)], 0.022, "PaintWhite", col, segments=14))
@@ -427,8 +494,8 @@ def BuildWheel(col, front, atOrigin=False, width=None):
                 k = 1.0 - 0.004 / math.hypot(dy, dz)
                 v.co.y, v.co.z = axle[0] + dy * k, axle[1] + dz * k
     h = rimW / 2
-    barrel = [(-h, rim + 0.012), (-h + 0.006, rim + 0.012), (-h + 0.012, rim - 0.004), (-0.02, rim - 0.022), (0.02, rim - 0.022),
-              (h - 0.012, rim - 0.004), (h - 0.006, rim + 0.012), (h, rim + 0.012), (h, rim - 0.012), (0.02, rim - 0.034), (-0.02, rim - 0.034), (-h, rim - 0.012)]
+    barrel = [(-h, rim + 0.012), (-h + 0.006, rim + 0.012), (-h + 0.012, rim - 0.004), (-0.02, rim - 0.01), (0.02, rim - 0.01),
+              (h - 0.012, rim - 0.004), (h - 0.006, rim + 0.012), (h, rim + 0.012), (h, rim - 0.012), (0.02, rim - 0.02), (-0.02, rim - 0.02), (-h, rim - 0.012)]
     parts.append(K.Lathe("Rim" + name, barrel, axle, "Rim", col, segments=64))
     hubW = 0.06 if front else 0.075
     parts.append(K.Lathe("Hub" + name, [(-hubW, 0.011), (-hubW, 0.04), (-0.02, 0.05), (0.02, 0.05), (hubW, 0.04), (hubW, 0.011)], axle, "Rim", col, segments=32))
@@ -439,7 +506,7 @@ def BuildWheel(col, front, atOrigin=False, width=None):
         across = Vector((0, -math.sin(a), math.cos(a)))
         for offset in (-1, 1):
             p0 = Vector((0, axle[0], axle[1])) + radial * 0.04 + across * offset * 0.016
-            p1 = Vector((0, axle[0], axle[1])) + radial * (rim - 0.03) + across * offset * 0.03
+            p1 = Vector((0, axle[0], axle[1])) + radial * (rim - 0.016) + across * offset * 0.03
             rings = []
             for p, (sx, st) in ((p0, (0.02, 0.006)), (p1, (0.011, 0.0045))):
                 direction = (p1 - p0).normalized()
@@ -465,9 +532,18 @@ def BuildRear(col):
     for dz in (0.1, -0.1):
         a = Vector((-0.115, REAR_AXLE, REAR_RADIUS + dz))
         b = front + Vector((0, 0, dz * 0.35))
-        parts.append(K.Box("Chain", tuple((a + b) / 2), (0.018, (b - a).length, 0.014), "Frame", col, rotation=Matrix.Rotation(math.atan2(b.z - a.z, b.y - a.y), 3, "X")))
+        tilt = Matrix.Rotation(math.atan2(b.z - a.z, b.y - a.y), 3, "X")
+        parts.append(K.Box("Chain", tuple((a + b) / 2), (0.009, (b - a).length, 0.011), "Frame", col, rotation=tilt))
+        count = int((b - a).length / 0.032)
+        for i in range(count):
+            p = a + (b - a) * ((i + 0.5) / count)
+            parts.append(K.Box("ChainLink", tuple(p), (0.019, 0.018, 0.015), "Metal" if i % 2 else "Frame", col, rotation=tilt, bevel=0.002))
+    wrap = [(-0.115, REAR_AXLE + 0.1 * math.cos(math.radians(90 + 180 * i / 14)), REAR_RADIUS + 0.1 * math.sin(math.radians(90 + 180 * i / 14))) for i in range(15)]
+    parts.append(K.Tube("ChainWrap", wrap, 0.0075, "Frame", col, segments=8))
+    parts.append(K.Tube("RearBrakeHose", [(0.10, REAR_AXLE + 0.02, REAR_RADIUS + 0.11), (0.125, -0.60, 0.44), (0.152, -0.50, 0.478), (0.153, -0.40, 0.523), (0.158, -0.34, 0.522), (0.166, -0.31, 0.505)], 0.005, "Plastic", col, segments=8, step=0.02))
     for side in (1, -1):
-        parts.append(K.Box("AxleBlock", (side * 0.151, REAR_AXLE, REAR_RADIUS), (0.012, 0.06, 0.045), "Metal", col, bevel=0.004))
+        parts.append(K.Box("AxleBlock", (side * 0.151, REAR_AXLE, REAR_RADIUS), (0.012, 0.05, 0.04), "Frame", col, bevel=0.004))
+        parts.append(K.Box("AxlePlate", (side * 0.158, REAR_AXLE, REAR_RADIUS), (0.004, 0.036, 0.03), "Metal", col, bevel=0.001))
         parts.append(K.Tube("RearAxleNut", [(side * 0.157, REAR_AXLE, REAR_RADIUS), (side * 0.168, REAR_AXLE, REAR_RADIUS)], 0.016, "Metal", col, segments=6))
     parts.append(K.Tube("RearAxle", [(-0.157, REAR_AXLE, REAR_RADIUS), (0.157, REAR_AXLE, REAR_RADIUS)], 0.014, "Metal", col, segments=12))
     return parts

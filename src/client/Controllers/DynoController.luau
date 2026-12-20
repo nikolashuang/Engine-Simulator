@@ -62,11 +62,13 @@ local selectedB: number? = nil
 local running = false
 local currentTune: EngineTypes.EcuTune = table.clone(EngineEcu.DEFAULT_TUNE)
 local tuneListener: ((EngineTypes.EcuTune) -> ())? = nil
+local changeListener: (() -> ())? = nil
 local tuneLabels: { [string]: TextLabel } = {}
 
 local graph: DynoGraph.Graph? = nil
 local buildLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
+local statusText, statusColor = "", COLORS.Muted
 local runButton: TextButton? = nil
 local historyList: Frame? = nil
 local legendLabel: TextLabel? = nil
@@ -302,10 +304,17 @@ RenderHistory = function()
     end
 end
 
+local function NotifyChanged()
+    if changeListener then changeListener() end
+end
+
 local function SetStatus(text: string, color: Color3)
-    if not statusLabel then return end
-    statusLabel.Text = text
-    statusLabel.TextColor3 = color
+    statusText, statusColor = text, color
+    if statusLabel then
+        statusLabel.Text = text
+        statusLabel.TextColor3 = color
+    end
+    NotifyChanged()
 end
 
 local function RenderBuild()
@@ -370,6 +379,7 @@ function DynoController.RunDyno()
             Render()
         end
         RenderBuild()
+        NotifyChanged()
     end)
 end
 
@@ -400,6 +410,7 @@ local function ChangeTune(change: (EngineTypes.EcuTune) -> ())
     currentTune = tune
     RenderTune()
     if tuneListener then tuneListener(table.clone(tune)) end
+    NotifyChanged()
 end
 
 local function CycleFuel(direction: number)
@@ -426,6 +437,17 @@ end
 -- The bench listens so its engine runs the same tune
 function DynoController.SetTuneListener(listener: ((EngineTypes.EcuTune) -> ())?)
     tuneListener = listener
+end
+
+-- Called after the tune, a dyno run or the status changes (the pit box shows all three)
+function DynoController.SetChangeListener(listener: (() -> ())?)
+    changeListener = listener
+end
+
+export type DynoStatus = { Running: boolean, LastRun: DynoRun?, PreviousRun: DynoRun?, Text: string, Color: Color3 }
+
+function DynoController.GetStatus(): DynoStatus
+    return { Running = running, LastRun = runs[#runs], PreviousRun = runs[#runs - 1], Text = statusText, Color = statusColor }
 end
 
 --OPEN AND CLOSE--

@@ -108,6 +108,7 @@ export type IntakeDefinition = {
     LossCoefficient: number, -- Total pressure loss coefficient of filter + duct, on duct velocity
     ManifoldVolume: number, -- m^3, plenum + runners
     IdleBypassMaxArea: number, -- m^2
+    ThrottleLeakArea: number?, -- m^2 past the closed plates; nil = the shared default (sized for a big bore)
     TuningGain: number?, -- Extra share of peak VE from tuned runners and a pressurised airbox; nil = none
 }
 
@@ -129,7 +130,9 @@ export type FlywheelDefinition = {
     Mass: number, -- kg
 }
 
--- Turbocharger with its intercooler and manifold; optional (no turbo = naturally aspirated)
+-- Turbocharger with its intercooler and manifold; optional (no turbo = naturally aspirated).
+-- With DriveRatio set it is a crank-driven supercharger instead: no turbine or wastegate (their
+-- fields are unused), boost follows engine speed with no lag, and the crank pays for the compressor.
 export type TurboDefinition = {
     Id: string,
     Name: string,
@@ -148,6 +151,7 @@ export type TurboDefinition = {
     SpringBoost: number, -- Pa gauge
     IntercoolerEffectiveness: number,
     IntercoolerPressureLoss: number, -- Pa per (kg/s)^2
+    DriveRatio: number?, -- Supercharger: impeller turns per crank turn (gear drive); nil = exhaust turbo
     Mass: number, -- kg, turbo + intercooler + pipes
 }
 

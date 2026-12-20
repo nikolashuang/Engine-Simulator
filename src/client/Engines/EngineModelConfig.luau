@@ -9,12 +9,6 @@ local EngineModelConfig = {}
 
 -- Pin angles are not repeated here: they come from the crankshaft in ComponentConfig.
 EngineModelConfig.Families = table.freeze({
-    S1_690_SM = table.freeze({
-        CrankExportAngle = 20.0000, -- deg, where crank pin 1 points in the exported mesh
-        Cylinders = table.freeze({
-            table.freeze({ X = 0.0000, Axis = Vector3.new(0.0000, 0.3420, 0.9397) }),
-        }),
-    }),
     P2_700_PT = table.freeze({
         CrankExportAngle = 25.0000, -- deg, where crank pin 1 points in the exported mesh
         Cylinders = table.freeze({
@@ -56,13 +50,6 @@ EngineModelConfig.Families = table.freeze({
             table.freeze({ X = 0.1245, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
         }),
     }),
-    V2_1000_VT = table.freeze({
-        CrankExportAngle = 0.0000, -- deg, where crank pin 1 points in the exported mesh
-        Cylinders = table.freeze({
-            table.freeze({ X = -0.0120, Axis = Vector3.new(0.0000, 0.8829, 0.4695) }),
-            table.freeze({ X = 0.0120, Axis = Vector3.new(0.0000, -0.4695, 0.8829) }),
-        }),
-    }),
     V4_1000_SB = table.freeze({
         CrankExportAngle = 0.0000, -- deg, where crank pin 1 points in the exported mesh
         Cylinders = table.freeze({
@@ -72,19 +59,109 @@ EngineModelConfig.Families = table.freeze({
             table.freeze({ X = 0.0545, Axis = Vector3.new(0.0000, -0.6157, 0.7880) }),
         }),
     }),
+    V4_1103_SB = table.freeze({
+        CrankExportAngle = 0.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0545, Axis = Vector3.new(0.0000, 0.7880, 0.6157) }),
+            table.freeze({ X = 0.0335, Axis = Vector3.new(0.0000, 0.7880, 0.6157) }),
+            table.freeze({ X = -0.0335, Axis = Vector3.new(0.0000, -0.6157, 0.7880) }),
+            table.freeze({ X = 0.0545, Axis = Vector3.new(0.0000, -0.6157, 0.7880) }),
+        }),
+    }),
+    V2_955_SS = table.freeze({
+        CrankExportAngle = 0.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0130, Axis = Vector3.new(0.0000, 0.8829, 0.4695) }),
+            table.freeze({ X = 0.0130, Axis = Vector3.new(0.0000, -0.4695, 0.8829) }),
+        }),
+    }),
+    P2_321_SP = table.freeze({
+        CrankExportAngle = 28.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0380, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = 0.0380, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+        }),
+    }),
+    I4_399_SP = table.freeze({
+        CrankExportAngle = 28.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0930, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = -0.0310, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = 0.0310, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = 0.0930, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+        }),
+    }),
+    P2_451_SP = table.freeze({
+        CrankExportAngle = 28.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0410, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = 0.0410, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+        }),
+    }),
+    P2_649_SP = table.freeze({
+        CrankExportAngle = 28.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0470, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+            table.freeze({ X = 0.0470, Axis = Vector3.new(0.0000, 0.4695, 0.8829) }),
+        }),
+    }),
+    I4_636_SS = table.freeze({
+        CrankExportAngle = 32.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.1095, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = -0.0365, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.0365, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.1095, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+        }),
+    }),
+    I4_749_SS = table.freeze({
+        CrankExportAngle = 32.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.1155, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = -0.0385, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.0385, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.1155, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+        }),
+    }),
+    I3_660_SS = table.freeze({
+        CrankExportAngle = 32.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.0820, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.0000, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+            table.freeze({ X = 0.0820, Axis = Vector3.new(0.0000, 0.5299, 0.8480) }),
+        }),
+    }),
+    I4_998_CP = table.freeze({
+        CrankExportAngle = 30.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.1290, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = -0.0430, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.0430, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.1290, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+        }),
+    }),
+    I4_999_RR = table.freeze({
+        CrankExportAngle = 30.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.1320, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = -0.0440, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.0440, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.1320, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+        }),
+    }),
+    I4_998_SC = table.freeze({
+        CrankExportAngle = 30.0000, -- deg, where crank pin 1 points in the exported mesh
+        Cylinders = table.freeze({
+            table.freeze({ X = -0.1260, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = -0.0420, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.0420, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+            table.freeze({ X = 0.1260, Axis = Vector3.new(0.0000, 0.5000, 0.8660) }),
+        }),
+    }),
 })
 
 -- Which family each catalogue part belongs to, and its mesh pieces (<Piece>_<Material>)
 EngineModelConfig.Parts = table.freeze({
-    BLK_S1_690_SM = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_Amber", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
-    CRK_80_S1 = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
-    HEAD_S1_690_SM = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
-    CAM_S1_230 = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
-    INT_S1_TB = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
-    EXH_S1 = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
-    FLY_S1_ROTOR = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
-    PST_105_FORGED_S1 = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
-    ROD_140_S1 = table.freeze({ Family = "S1_690_SM", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
     BLK_P2_700_PT = table.freeze({ Family = "P2_700_PT", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_CaseBlack", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
     CRK_686_P2 = table.freeze({ Family = "P2_700_PT", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
     HEAD_P2_700_PT = table.freeze({ Family = "P2_700_PT", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
@@ -131,15 +208,6 @@ EngineModelConfig.Parts = table.freeze({
     PST_77_FORGED_SB = table.freeze({ Family = "I4_1000_SB", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
     ROD_102_SB = table.freeze({ Family = "I4_1000_SB", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
     CRK_536_CROSS = table.freeze({ Family = "I4_1000_SB", Pieces = table.freeze({ "CrossplaneCrank_Forged", "CrossplaneCrank_Steel", "CrossplaneGear_Steel" }) }),
-    BLK_V2_1000_VT = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_CaseBlack", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlockFront_CastAlu", "CylinderBlockFront_DarkSteel", "CylinderBlockRear_CastAlu", "CylinderBlockRear_DarkSteel" }) }),
-    CRK_66_V2 = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
-    HEAD_V2_1000_VT = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "CylinderHeadFront_CastAlu", "CylinderHeadFront_DarkSteel", "HeadGasketFront_Gasket", "ValveCoverFront_CoverRed", "ValveCoverFront_Steel", "CoilPacksFront_Plastic", "CoilPacksFront_Amber", "OilCapFront_Plastic", "CylinderHeadRear_CastAlu", "CylinderHeadRear_DarkSteel", "HeadGasketRear_Gasket", "ValveCoverRear_CoverRed", "ValveCoverRear_Steel", "CoilPacksRear_Plastic", "CoilPacksRear_Amber", "OilCapRear_Plastic" }) }),
-    CAM_V2_235 = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "IntakeCamFront_Forged", "IntakeCamFront_Steel", "IntakeCamSprocketFront_Steel", "ExhaustCamFront_Forged", "ExhaustCamFront_Steel", "ExhaustCamSprocketFront_Steel", "IntakeCamRear_Forged", "IntakeCamRear_Steel", "IntakeCamSprocketRear_Steel", "ExhaustCamRear_Forged", "ExhaustCamRear_Steel", "ExhaustCamSprocketRear_Steel" }) }),
-    INT_V2_TB = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "ThrottleBodiesFront_Alu", "ThrottleBodiesFront_Steel", "ThrottleBodiesFront_Plastic", "ThrottleBodiesFront_Rubber", "VelocityStacksFront_Gold", "ThrottleBodiesRear_Alu", "ThrottleBodiesRear_Steel", "ThrottleBodiesRear_Plastic", "ThrottleBodiesRear_Rubber", "VelocityStacksRear_Gold" }) }),
-    EXH_V2_21 = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless" }) }),
-    FLY_V2_ROTOR = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
-    PST_98_FORGED_V2 = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
-    ROD_124_V2 = table.freeze({ Family = "V2_1000_VT", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
     BLK_V4_1000_SB = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_Magnesium", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlockFront_CastAlu", "CylinderBlockFront_DarkSteel", "CylinderBlockRear_CastAlu", "CylinderBlockRear_DarkSteel" }) }),
     CRK_484_V4 = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
     HEAD_V4_1000_SB = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "CylinderHeadFront_CastAlu", "CylinderHeadFront_DarkSteel", "HeadGasketFront_Gasket", "ValveCoverFront_CoverRed", "ValveCoverFront_Steel", "CoilPacksFront_Plastic", "CoilPacksFront_Amber", "OilCapFront_Plastic", "CylinderHeadRear_CastAlu", "CylinderHeadRear_DarkSteel", "HeadGasketRear_Gasket", "ValveCoverRear_CoverRed", "ValveCoverRear_Steel", "CoilPacksRear_Plastic", "CoilPacksRear_Amber", "OilCapRear_Plastic" }) }),
@@ -149,6 +217,108 @@ EngineModelConfig.Parts = table.freeze({
     FLY_V4_ROTOR = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
     PST_81_FORGED_V4 = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
     ROD_93_V4 = table.freeze({ Family = "V4_1000_SB", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_V4_1103_SB = table.freeze({ Family = "V4_1103_SB", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_Magnesium", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlockFront_CastAlu", "CylinderBlockFront_DarkSteel", "CylinderBlockRear_CastAlu", "CylinderBlockRear_DarkSteel" }) }),
+    CRK_535_V4 = table.freeze({ Family = "V4_1103_SB", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    BLK_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_CaseBlack", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlockFront_CastAlu", "CylinderBlockFront_DarkSteel", "CylinderBlockRear_CastAlu", "CylinderBlockRear_DarkSteel" }) }),
+    CRK_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "CylinderHeadFront_CastAlu", "CylinderHeadFront_DarkSteel", "HeadGasketFront_Gasket", "ValveCoverFront_CoverRed", "ValveCoverFront_Steel", "CoilPacksFront_Plastic", "CoilPacksFront_Amber", "OilCapFront_Plastic", "CylinderHeadRear_CastAlu", "CylinderHeadRear_DarkSteel", "HeadGasketRear_Gasket", "ValveCoverRear_CoverRed", "ValveCoverRear_Steel", "CoilPacksRear_Plastic", "CoilPacksRear_Amber", "OilCapRear_Plastic" }) }),
+    CAM_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "IntakeCamFront_Forged", "IntakeCamFront_Steel", "IntakeCamSprocketFront_Steel", "ExhaustCamFront_Forged", "ExhaustCamFront_Steel", "ExhaustCamSprocketFront_Steel", "IntakeCamRear_Forged", "IntakeCamRear_Steel", "IntakeCamSprocketRear_Steel", "ExhaustCamRear_Forged", "ExhaustCamRear_Steel", "ExhaustCamSprocketRear_Steel" }) }),
+    INT_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "ThrottleBodiesFront_Alu", "ThrottleBodiesFront_Steel", "ThrottleBodiesFront_Plastic", "ThrottleBodiesFront_Rubber", "VelocityStacksFront_Gold", "ThrottleBodiesRear_Alu", "ThrottleBodiesRear_Steel", "ThrottleBodiesRear_Plastic", "ThrottleBodiesRear_Rubber", "VelocityStacksRear_Gold" }) }),
+    EXH_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless" }) }),
+    FLY_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_V2_955_SS = table.freeze({ Family = "V2_955_SS", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_P2_321_SP = table.freeze({ Family = "P2_321_SP", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_399_SP = table.freeze({ Family = "I4_399_SP", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_P2_451_SP = table.freeze({ Family = "P2_451_SP", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_P2_649_SP = table.freeze({ Family = "P2_649_SP", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_636_SS = table.freeze({ Family = "I4_636_SS", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlue", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_749_SS = table.freeze({ Family = "I4_749_SS", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I3_660_SS = table.freeze({ Family = "I3_660_SS", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlue", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_998_CP = table.freeze({ Family = "I4_998_CP", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "Crankcase_CaseBlack", "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    PST_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_999_RR = table.freeze({ Family = "I4_999_RR", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
+    BLK_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Crankcase_CastAlu", "Crankcase_Rubber", "Crankcase_Steel", "Crankcase_DarkSteel", "OilFilter_Amber", "FrontSprocket_DarkSteel", "CylinderBlock_CastAlu", "CylinderBlock_DarkSteel" }) }),
+    CRK_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Crankshaft_Forged", "Crankshaft_Steel", "PrimaryGear_Steel" }) }),
+    HEAD_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "CylinderHead_CastAlu", "CylinderHead_DarkSteel", "HeadGasket_Gasket", "ValveCover_CoverBlack", "ValveCover_Steel", "CoilPacks_Plastic", "CoilPacks_Amber", "OilCap_Plastic" }) }),
+    CAM_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "IntakeCam_Forged", "IntakeCam_Steel", "IntakeCamSprocket_Steel", "ExhaustCam_Forged", "ExhaustCam_Steel", "ExhaustCamSprocket_Steel" }) }),
+    INT_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "ThrottleBodies_Alu", "ThrottleBodies_Steel", "ThrottleBodies_Plastic", "ThrottleBodies_Rubber", "VelocityStacks_Gold" }) }),
+    EXH_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "ExhaustFlanges_Stainless", "Header_HeatBlue", "Header_Stainless", "Header_Steel" }) }),
+    FLY_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Rotor_DarkSteel", "Rotor_Steel", "Clutch_CastAlu", "Clutch_Steel", "Clutch_Moly", "Clutch_Alu" }) }),
+    SC_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Plenum_CastAlu", "BlowerHousing_CastAlu", "BlowerInlet_Alu", "BlowerDrive_CaseBlack", "BlowerFoot_CastAlu", "BlowerDuct_CastAlu" }) }),
+    PST_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Piston_Alu", "Piston_Moly", "Piston_Steel", "Piston_DarkSteel" }) }),
+    ROD_I4_998_SC = table.freeze({ Family = "I4_998_SC", Pieces = table.freeze({ "Rod_Forged", "Rod_DarkSteel" }) }),
 })
 
 -- Material colours (sRGB) for the Studio import, which brings meshes in grey
@@ -161,6 +331,7 @@ EngineModelConfig.Colors = table.freeze({
     CastCrank = table.freeze({ Color = Color3.fromRGB(162, 162, 164), Metal = true }),
     CastIron = table.freeze({ Color = Color3.fromRGB(111, 111, 115), Metal = true }),
     CoverBlack = table.freeze({ Color = Color3.fromRGB(53, 53, 56), Metal = false }),
+    CoverBlue = table.freeze({ Color = Color3.fromRGB(39, 69, 153), Metal = false }),
     CoverRed = table.freeze({ Color = Color3.fromRGB(196, 56, 48), Metal = false }),
     DarkSteel = table.freeze({ Color = Color3.fromRGB(124, 124, 129), Metal = true }),
     Filter = table.freeze({ Color = Color3.fromRGB(218, 80, 63), Metal = false }),

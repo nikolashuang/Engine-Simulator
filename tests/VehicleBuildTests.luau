@@ -126,4 +126,12 @@ return function(test: TestRunner.TestContext)
         ExpectTrue(slicks.WheelspinTime < touring.WheelspinTime, `slicks {slicks.WheelspinTime} s vs touring {touring.WheelspinTime} s`)
         ExpectTrue((slicks.Slip.QuarterMile :: number) < (touring.Slip.QuarterMile :: number))
     end)
+
+    test.Case("the Sport 300 is geared so 1st tops out near 22 mph at the limiter", function()
+        local engine = AssemblyConfig.Presets.Sport300
+        local frame = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset("Sport300")]
+        local vehicle = Vehicle(VehicleBuild.Build(frame, engine))
+        local wheelSpeed = (engine.Settings :: any).RevLimitRpm * math.pi / 30 / (vehicle.Drivetrain.GearRatios[1] * vehicle.Drivetrain.FinalDriveRatio)
+        ExpectNear(wheelSpeed * vehicle.WheelRadius * 2.23694, 22, 0.5) -- mph
+    end)
 end

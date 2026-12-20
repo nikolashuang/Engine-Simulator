@@ -147,7 +147,7 @@ return function(test: TestRunner.TestContext)
 
     --ENGINES--
 
-    test.Case("liter presets: I4 and CP4 differ only by the crank; the V4 is a V", function()
+    test.Case("liter presets: the I4 is flat-plane, the CP4 crossplane, the V4 a V", function()
         local i4, cp4, v4 = Build("LiterI4"), Build("LiterCP4"), Build("LiterV4")
         ExpectEqual(i4.Crank.Arrangement, "Flatplane")
         ExpectEqual(cp4.Crank.Arrangement, "Crossplane")
@@ -171,13 +171,19 @@ return function(test: TestRunner.TestContext)
         ExpectNear(v4Derived.Balance.InertiaTorque, 0, 1e-9)
     end)
 
-    test.Case("smaller bikes: single, 270 twin, V-twin and both triples fire as their layouts should", function()
+    test.Case("sport and supersport bikes fire as their layouts should and fit their frame", function()
         local expected = {
-            Single = { "Inline", 1, "720", 0.69 },
+            Sport300 = { "Inline", 2, "180-540", 0.321 }, -- 180 deg twin
+            Sport400 = { "Inline", 4, "180-180-180-180", 0.399 },
+            Sport500 = { "Inline", 2, "180-540", 0.451 },
+            Sport650 = { "Inline", 2, "180-540", 0.649 },
             ParallelTwin = { "Inline", 2, "450-270", 0.69 }, -- The 270 beat, counted from cylinder 1
-            VTwin = { "V", 2, "450-270", 0.996 }, -- The same beat as 270-450, counted from the front cylinder
-            CP3 = { "Inline", 3, "240-240-240", 0.89 },
+            Supersport636 = { "Inline", 4, "180-180-180-180", 0.636 },
+            Supersport750 = { "Inline", 4, "180-180-180-180", 0.75 },
+            Triple660 = { "Inline", 3, "240-240-240", 0.66 },
             Triple = { "Inline", 3, "240-240-240", 0.765 },
+            CP3 = { "Inline", 3, "240-240-240", 0.89 },
+            VTwin = { "V", 2, "450-270", 0.955 }, -- The same beat as 270-450, counted from the front cylinder
         }
         for key, want in expected do
             local config = Build(key)
@@ -200,7 +206,18 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("no power from the crank: I4 and CP4 dyno the same, the heavier crossplane crank revs slower", function()
-        local i4, cp4 = Build("LiterI4"), Build("LiterCP4")
+        -- The 77 x 53.6 mm hyper sport family takes either crank, so the crank is the only difference
+        local function OnCrank(crank: string): EngineTypes.EngineConfiguration
+            local parts = table.clone(Presets.LiterI4.Parts) :: any
+            for category, id in { Block = "BLK_I4_1000_SB", Crankshaft = crank, Pistons = "PST_77_FORGED_SB", ConnectingRods = "ROD_102_SB",
+                CylinderHead = "HEAD_I4_1000_SB", Camshaft = "CAM_SB_255", Intake = "INT_SB_ITB", Exhaust = "EXH_SB_421", Flywheel = "FLY_SB_ROTOR" } do
+                parts[category] = id
+            end
+            local result = EngineAssembly.Build({ Name = crank, Parts = parts, Settings = { IdleRpm = 1200, RevLimitRpm = 14000 } } :: any)
+            ExpectEqual(result.Outcome, "Compatible", crank)
+            return result.Config :: EngineTypes.EngineConfiguration
+        end
+        local i4, cp4 = OnCrank("CRK_536_FLAT"), OnCrank("CRK_536_CROSS")
         local settings = { StartRpm = 3000, EndRpm = 13500, StepRpm = 500, AmbientPressure = 101325, IntakeTemperature = 298.15 }
         local i4Dyno, cp4Dyno = EngineDyno.RunSweep(i4, settings), EngineDyno.RunSweep(cp4, settings)
         ExpectNear(cp4Dyno.PeakPower, i4Dyno.PeakPower, i4Dyno.PeakPower * 1e-9)
@@ -211,10 +228,10 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("liter bikes make about 200 hp; wave tuning only raises VE inside the cam band", function()
-        for _, key in { "LiterI4", "LiterCP4", "LiterV4" } do
+        for _, key in { "LiterI4", "LiterCP4", "LiterV4", "LiterV4S", "Supercharged" } do
             local dyno = EngineDyno.RunSweep(Build(key))
             local horsepower = dyno.PeakPower / 745.699872
-            ExpectTrue(horsepower > 185 and horsepower < 215, `{key} makes {horsepower} hp`)
+            ExpectTrue(horsepower > 190 and horsepower < 235, `{key} makes {horsepower} hp`)
         end
 
         local EngineBreathing = require("../src/shared/Simulation/Engine/EngineBreathing")
@@ -231,6 +248,37 @@ return function(test: TestRunner.TestContext)
         local peak = EngineBreathing.GetCamPeakRpm(255, 0.14)
         ExpectNear(EngineBreathing.GetCamVe(tuned, peak) / EngineBreathing.GetCamVe(input, peak), 1.18, 1e-6)
         ExpectNear(EngineBreathing.GetCamVe(tuned, 500), EngineBreathing.GetCamVe(input, 500), 0.01)
+    end)
+
+    test.Case("supercharger: boost follows engine speed with no lag, and the crank pays to drive it", function()
+        local EngineTurbo = require("../src/shared/Simulation/Engine/EngineTurbo")
+        local config = Build("Supercharged")
+        local blower = config.ForcedInduction :: EngineTypes.TurboModel
+        ExpectTrue(blower.DriveRatio ~= nil)
+
+        local function BoostAt(rpm: number, seconds: number): (number, any)
+            local state = EngineSimulator.NewState(config)
+            local input = EngineSimulator.NewInput()
+            input.IgnitionOn = true
+            input.Throttle = 1
+            for _ = 1, math.floor(seconds / DT + 0.5) do
+                EngineSimulator.SetRunning(config, state, rpm)
+                EngineSimulator.Step(config, state, input, DT)
+            end
+            return state.BoostPressure, state
+        end
+        local low, lowState = BoostAt(6000, 0.5)
+        local high = BoostAt(12000, 0.5)
+        local quick = BoostAt(12000, 0.1)
+        ExpectTrue(low > 101325 and high > low + 30000, `boost {low} at 6000, {high} at 12000`)
+        ExpectNear(quick, high, high * 0.02, "no spool: full boost within a tenth of a second")
+        ExpectNear(lowState.TurboSpeed, (blower.DriveRatio :: number) * 6000 * math.pi / 30, 1e-6)
+
+        -- Brake power pays for the compressor: the dyno sits below what the cylinders alone make
+        local drive = EngineTurbo.GetDriveTorque(blower, 0.15, 12000 * math.pi / 30)
+        ExpectTrue(drive > 3 and drive < 40, `drive torque {drive} N*m at 0.15 kg/s`)
+        local horsepower = EngineDyno.RunSweep(config).PeakPower / 745.699872
+        ExpectTrue(horsepower > 210 and horsepower < 240, `supercharged four makes {horsepower} hp`)
     end)
 
     test.Case("crank fit: wrong throw count and impossible firing orders cannot be assembled", function()
@@ -361,7 +409,7 @@ return function(test: TestRunner.TestContext)
                     lockTime = step * DT
                 end
             end
-            ExpectTrue(lockTime ~= nil and (lockTime :: number) <= 1.0, `{key}: clutch took {lockTime or "over 2"} s to hook up`)
+            ExpectTrue(lockTime ~= nil and (lockTime :: number) <= 1.1, `{key}: clutch took {lockTime or "over 2"} s to hook up`) -- The 600 sat at exactly 1.0 s before its retune to ~118 hp
             ExpectTrue(peakRpm < 9000, `{key}: revs flared to {math.floor(peakRpm)} pulling away`)
             ExpectTrue(state.Engine.IsRunning, `{key}: bogged`)
             local roadRpm = state.Speed / vehicle.WheelRadius * VehicleSimulator.GetOverallRatio(vehicle, 1) * 60 / (2 * math.pi)

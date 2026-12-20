@@ -44,8 +44,16 @@ BIKE_TYRES = {
     "TYRE_BIKE_SLICK": (0.125, 0.19, 1.0),
 }
 
-RIMS = ("RIM_CAR_SPOKE5", "RIM_CAR_MESH", "RIM_CAR_DISH", "RIM_BIKE_SPLIT")
-DEFAULT_RIMS = {"CHASSIS_HATCH_FWD": "RIM_CAR_SPOKE5", "CHASSIS_COUPE_RWD": "RIM_CAR_MESH", "CHASSIS_SUPERSPORT": "RIM_BIKE_SPLIT"}
+RIMS = ("RIM_CAR_SPOKE5", "RIM_CAR_MESH", "RIM_CAR_DISH", "RIM_BIKE_SPLIT", "RIM_BIKE_SEVEN", "RIM_BIKE_SIX", "RIM_BIKE_TEN", "RIM_BIKE_TRI")
+DEFAULT_RIMS = {"CHASSIS_HATCH_FWD": "RIM_CAR_SPOKE5", "CHASSIS_COUPE_RWD": "RIM_CAR_MESH", "CHASSIS_SUPERSPORT": "RIM_BIKE_SPLIT", "CHASSIS_SUPERBIKE": "RIM_BIKE_SEVEN", "CHASSIS_SUPERSPORT636": "RIM_BIKE_SIX", "CHASSIS_SUPERBIKE_CP4": "RIM_BIKE_TEN", "CHASSIS_SUPERSPORT749": "RIM_BIKE_TRI"}
+
+# Modelled outside this script (art/export/<CHASSIS_ID>.glb, Rims_BIKE_SEVEN/SIX/TEN/TRI.glb): wheel mounts of each model
+IMPORTED_MOUNTS = {
+    "CHASSIS_SUPERBIKE": {"WheelF": (0, 0.73, 0.30), "WheelR": (0, -0.73, 0.315)},
+    "CHASSIS_SUPERSPORT636": {"WheelF": (0, 0.70, 0.30), "WheelR": (0, -0.70, 0.315)},
+    "CHASSIS_SUPERBIKE_CP4": {"WheelF": (0, 0.7025, 0.30), "WheelR": (0, -0.7025, 0.315)},
+    "CHASSIS_SUPERSPORT749": {"WheelF": (0, 0.704, 0.30), "WheelR": (0, -0.704, 0.315)},
+}
 
 
 def Anchor(collection):
@@ -318,7 +326,7 @@ def WriteMountConfig(path, mounts):
         "",
         "VehicleModelConfig.Mounts = table.freeze({",
     ]
-    for chassisId, points in mounts.items():
+    for chassisId, points in {**mounts, **IMPORTED_MOUNTS}.items():
         lines.append(f"    {chassisId} = table.freeze({{")
         for mount, (x, y, z) in points.items():
             lines.append(f"        {mount} = Vector3.new({x:.4f}, {y:.4f}, {z:.4f}),")

@@ -19,12 +19,15 @@ V4 = {
 }
 
 VTWIN = {
-    "Name": "V2_1000_VT", "Bore": 0.098, "Spacing": 0.100, "Stroke": 0.066, "RodLength": 0.124, "CompressionHeight": 0.026,
-    "Deck": 0.1833, "Pin": 0.021, "RodJournal": 0.042, "MainJournal": 0.048, "PinAngles": (0,), "CatalogPins": (0, 0),
-    "Offsets": (0, 0.024), "BankCylinders": ((1,), (2,)), "BankAngle": 90, "FrontTilt": 62,
-    "Throttle": 0.054, "Primary": 0.045, "Tilt": 0, "Cover": "CoverRed", "Case": "CastAlu", "SideCover": "CaseBlack",
-    "Lift": 0.0110, "Duration": 235, "ItbLean": 0.0,
+    "Name": "V2_955_SS", "Bore": 0.100, "Spacing": 0.100, "Stroke": 0.0608, "RodLength": 0.124, "CompressionHeight": 0.027,
+    "Deck": 0.1817, "Pin": 0.022, "RodJournal": 0.044, "MainJournal": 0.048, "PinAngles": (0,), "CatalogPins": (0, 0),
+    "Offsets": (0, 0.026), "BankCylinders": ((1,), (2,)), "BankAngle": 90, "FrontTilt": 62,
+    "Throttle": 0.062, "Primary": 0.045, "Tilt": 0, "Cover": "CoverRed", "Case": "CastAlu", "SideCover": "CaseBlack",
+    "Lift": 0.0121, "Duration": 231, "ItbLean": 0.0,
 }
+
+# V4 R top end on the 1103's longer stroke and taller deck
+V4_1103 = dict(V4, Name="V4_1103_SB", Stroke=0.0535, Deck=0.1405)
 
 
 def Banks(s):

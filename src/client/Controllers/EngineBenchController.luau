@@ -74,15 +74,23 @@ local SLOT_TITLES: { [ComponentTypes.ComponentCategory]: string } = {
 local DESIGN_SIZE = Vector2.new(1480, 880)
 local PRESETS_PER_ROW = 4
 local PRESET_LABELS: { [string]: string } = {
-    Single = "1 CYL",
-    ParallelTwin = "TWIN",
-    CP3 = "CP3",
-    Triple = "TRIPLE",
+    Sport300 = "300",
+    Sport400 = "400 I4",
+    Sport500 = "500",
+    Sport650 = "650 I4",
+    ParallelTwin = "689",
     Bike = "600",
-    VTwin = "V-TWIN",
-    LiterI4 = "HS I4",
+    Supersport636 = "636",
+    Supersport750 = "750",
+    Triple660 = "660 I3",
+    Triple = "765 I3",
+    CP3 = "890 CP3",
+    VTwin = "V2 955",
     LiterCP4 = "HS CP4",
+    LiterI4 = "HS I4",
     LiterV4 = "HS V4",
+    LiterV4S = "V4 1103",
+    Supercharged = "HS SC",
 }
 local AMBIENT_PRESSURE = 101325 -- Pa, matches EngineSimulator.Environment
 local REV_LIMIT_STEP = 100
@@ -130,6 +138,7 @@ local launchStartTime: number? = nil
 local launchResult: number? = nil
 local launchArmed = true
 local engineVoice: EngineAudio.Voice? = nil
+local buildListener: (() -> ())? = nil
 local IDLE_MANIFOLD_FRACTION = 0.2 -- Manifold pressure / ambient heard as no load
 
 local sliderThrottle = 0
@@ -396,6 +405,7 @@ local function NotifyDragStrip()
     ProfileController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
     MotorsportController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
     LiveRaceController.SetBench(currentAssembly, vehicleAssembly, DynoController.GetTune())
+    if buildListener then buildListener() end
 end
 
 -- Builds the vehicle around the current engine; a vehicle the engine does not fit keeps the last good one
@@ -630,9 +640,9 @@ local function BuildAssemblyPanel(root: Instance)
         button.TextSize = 12
         button.LayoutOrder = order
         button.Activated:Connect(function()
-            -- A bike engine only fits its own frame
+            -- A bike engine only fits its own frame, and each preset bike comes with its own stock gearing
             local target = (VehicleAssemblyConfig.Presets :: any)[VehicleAssemblyConfig.ForEnginePreset(key)]
-            if vehicleAssembly.Parts.Chassis ~= target.Parts.Chassis then
+            if vehicleAssembly.Parts.Chassis ~= target.Parts.Chassis or vehicleAssembly.GearsetId ~= target.GearsetId or vehicleAssembly.FinalDriveId ~= target.FinalDriveId then
                 vehicleAssembly = target
             end
             SetAssembly((AssemblyConfig.Presets :: any)[key])
@@ -886,8 +896,8 @@ local function BuildGui(playerGui: PlayerGui)
         Readout(readoutList, #readoutList:GetChildren(), entry[1], entry[2])
     end
 
-    -- Analog tachometer, under the live readouts
-    local tachPanel = Panel(root, "Tachometer", UDim2.fromOffset(606, 600), UDim2.fromOffset(280, 268))
+    -- Analog tachometer, under the controls (the pit box button sits at the bottom centre)
+    local tachPanel = Panel(root, "Tachometer", UDim2.fromOffset(314, 600), UDim2.fromOffset(280, 268))
     local dialHolder = Instance.new("Frame")
     dialHolder.BackgroundTransparency = 1
     dialHolder.Size = UDim2.new(1, 0, 1, 0)
@@ -1090,7 +1100,10 @@ local function OnHeartbeat(frameTime: number)
     UpdateReadouts()
     if tachometer then Tachometer.Update(tachometer, state.Rpm, frameTime) end
 
-    if engineVoice then
+    if engineVoice and LiveRaceController.IsDriving() then
+        -- Riding live: that controller plays the bike's engine, so the bench fades out
+        EngineAudio.Update(engineVoice, { Rpm = 0, IsRunning = false, LoadFraction = 0, MaxRpm = config.Limits.RevLimitRpm }, frameTime)
+    elseif engineVoice then
         -- Returns at once unless the engine or vehicle kind changed
         EngineAudio.SetProfile(engineVoice, EngineSoundConfig.ForEngine(vehicle.Kind, config.Layout, config.CylinderCount, EngineGeometry.GetDisplacement(config) * 1000, config.Crank.Arrangement == "Crossplane"))
         local turbo = config.ForcedInduction
@@ -1138,6 +1151,23 @@ local function OnBenchKey(_actionName: string, inputState: Enum.UserInputState, 
     end
 
     return Enum.ContextActionResult.Sink
+end
+
+--PUBLIC--
+
+function EngineBenchController.GetBuild(): (EngineTypes.EngineAssembly?, VehiclePartTypes.VehicleAssembly)
+    return currentAssembly, vehicleAssembly
+end
+
+-- Puts a whole bike on the bench; the dyno, drag strip and live riding follow it
+function EngineBenchController.SetBuild(assembly: EngineTypes.EngineAssembly, newVehicle: VehiclePartTypes.VehicleAssembly)
+    vehicleAssembly = newVehicle
+    SetAssembly(assembly)
+end
+
+-- Called whenever the engine, vehicle or tune on the bench changes
+function EngineBenchController.SetBuildListener(listener: (() -> ())?)
+    buildListener = listener
 end
 
 local init = false

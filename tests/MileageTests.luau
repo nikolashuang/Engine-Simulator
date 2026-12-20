@@ -272,7 +272,7 @@ return function(test: TestRunner.TestContext)
 
         local entrant, driven = PlayerProfile.UseSavedEngine(profile, request.EngineSlot, request.Entrant)
         ExpectTrue(entrant ~= nil and driven == record)
-        ExpectEqual((entrant :: any).Assembly.Parts.Crankshaft, "CRK_536_CROSS")
+        ExpectEqual((entrant :: any).Assembly.Parts.Crankshaft, AssemblyConfig.Presets.LiterCP4.Parts.Crankshaft)
         ExpectEqual(((entrant :: any).Condition :: any).Pistons, 0.9)
 
         local session = LiveSession.New(entrant :: any, request.Settings) :: LiveSession.LiveSession

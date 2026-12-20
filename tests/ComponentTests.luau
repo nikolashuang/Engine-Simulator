@@ -34,11 +34,15 @@ return function(test: TestRunner.TestContext)
     end)
 
     test.Case("every numeric field is finite and positive except crown volume and an inline bank angle", function()
+        -- A crank-driven supercharger has no turbine, wastegate or intercooler, so those may be 0
+        local SUPERCHARGER_UNUSED = { TurbineEfficiency = true, TurbineArea = true, WastegateArea = true, SpringBoost = true, IntercoolerEffectiveness = true, IntercoolerPressureLoss = true }
         for id, definition in registry.ById do
             for field, value in definition :: any do
                 if type(value) ~= "number" then continue end
                 ExpectTrue(value == value and math.abs(value) < math.huge, `{id}.{field} is not finite`)
-                if field == "BankAngle" then
+                if (definition :: any).DriveRatio and SUPERCHARGER_UNUSED[field] then
+                    ExpectTrue(value >= 0, `{id}.{field} must not be negative`)
+                elseif field == "BankAngle" then
                     ExpectTrue(value >= 0 and value < 180, `{id}.BankAngle out of range`)
                 elseif field ~= "CrownVolume" then
                     ExpectTrue(value > 0, `{id}.{field} must be positive`)

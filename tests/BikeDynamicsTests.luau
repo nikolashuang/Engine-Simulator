@@ -193,6 +193,22 @@ return function(test: TestRunner.TestContext)
         ExpectEqual(big.State.Crash, nil)
     end)
 
+    test.Case("engine braking: off the throttle in gear the rpm stays with the road and the engine slows the bike", function()
+        for _, pair in { { "Supersport", "Bike" }, { "Superbike", "LiterCP4" } } do
+            local rig = Make(pair[1], pair[2], 30)
+            local coast = Make(pair[1], pair[2], 30)
+            coast.State.Powertrain.Gear = 0 -- neutral: only drag and rolling slow it
+            coast.State.Powertrain.TargetGear = 0
+            Run(rig, 3)
+            Run(coast, 3)
+            local powertrain = rig.State.Powertrain
+            local roadRpm = rig.State.Rear.AngularVelocity * VehicleSimulator.GetOverallRatio(rig.Vehicle, powertrain.Gear) * 60 / (2 * math.pi)
+            ExpectNear(powertrain.Engine.Rpm, roadRpm, roadRpm * 0.01, `{pair[1]} rpm locked to the rear wheel`)
+            ExpectTrue(powertrain.ClutchSlipPower < 1, `{pair[1]} clutch not slipping`)
+            ExpectTrue(rig.State.VelocityX < coast.State.VelocityX - 1.5, `{pair[1]} engine braking slows it more than coasting in neutral`)
+        end
+    end)
+
     --LEAN--
 
     test.Case("lean: the bike settles at the asked lean and turns at the speed it needs", function()

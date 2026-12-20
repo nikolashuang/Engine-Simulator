@@ -201,6 +201,9 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     -- Turbo compressor from the shaft speed and the previous step's air flow
     local upstreamPressure = ambientPressure
     if turbo then
+        if turbo.DriveRatio then
+            state.TurboSpeed = EngineTurbo.GetDrivenShaftSpeed(turbo, state.AngularVelocity)
+        end
         local airFlow = state.AirMassFlow
         local efficiency = EngineTurbo.GetCompressorEfficiency(turbo, EngineTurbo.GetCorrectedFlow(airFlow, ambientPressure, ambientTemperature))
         local pressureRatio = EngineTurbo.GetPressureRatio(turbo, state.TurboSpeed, efficiency, ambientTemperature)
@@ -266,6 +269,9 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
     if EngineWear.IsSeized(state.Failure) then
         lossTorque += EngineWear.SEIZED_TORQUE
     end
+    if turbo and turbo.DriveRatio then
+        lossTorque += EngineTurbo.GetDriveTorque(turbo, result.AirMassFlow, state.AngularVelocity)
+    end
     local starterTorque = if input.StarterEngaged then GetStarterTorque(config, rpm) else 0
 
     -- Losses only oppose motion. At standstill they act as static friction up to their magnitude.
@@ -323,7 +329,7 @@ function EngineSimulator.Step(config: EngineConfiguration, state: EngineState, i
 
     -- Turbine and wastegate from this step's exhaust
     local downstreamPressure = EnginePerformance.GetExhaustPressure(config, rpm, ambientPressure, state.ManifoldPressure)
-    if turbo then
+    if turbo and not turbo.DriveRatio then
         UpdateWastegate(config, turbo, state, input, ambientPressure, dt)
         local exhaustFlow = result.AirMassFlow + result.FuelMassFlow
         local exhaustTemperature = EngineTurbo.GetExhaustTemperature(turbo, fuelPower, exhaustFlow, intakeTemperature)

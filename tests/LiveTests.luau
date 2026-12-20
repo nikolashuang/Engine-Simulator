@@ -22,8 +22,12 @@ local function Entrant(engine: string, vehicle: string): RaceTypes.Entrant
     return DragRace.NewEntrant(engine, (AssemblyConfig.Presets :: any)[engine], (VehicleAssemblyConfig.Presets :: any)[vehicle])
 end
 
-local function Settings(mode: LiveSession.LiveMode, transmission: LiveSession.TransmissionMode?, laps: number?): LiveSession.LiveSettings
-    return { Mode = mode, TrackId = "CLUB_CIRCUIT", Laps = laps or 1, Transmission = transmission or "Sequential" }
+-- Rider aids are off unless asked for, so the physics tests see the bike as it is
+local function Settings(mode: LiveSession.LiveMode, transmission: LiveSession.TransmissionMode?, laps: number?, aids: boolean?): LiveSession.LiveSettings
+    return {
+        Mode = mode, TrackId = "CLUB_CIRCUIT", Laps = laps or 1, Transmission = transmission or "Sequential",
+        SteeringAssist = aids == true, BrakingAssist = aids == true,
+    }
 end
 
 local function New(entrant: RaceTypes.Entrant, settings: LiveSession.LiveSettings): LiveSession.LiveSession
@@ -172,6 +176,88 @@ return function(test: TestRunner.TestContext)
         ExpectTrue(session.State.Speed > 5, "and rides away")
     end)
 
+    test.Case("rider aids: full throttle and no hands gets a clean lap on every circuit", function()
+        for _, id in TrackConfig.CIRCUIT_ORDER do
+            for _, entrant in { Entrant("Bike", "Supersport"), Entrant("LiterCP4", "Superbike") } do
+                local settings = Settings("TimeTrial", "Automatic", 1, true)
+                settings.TrackId = id
+                local session = New(entrant, settings)
+                local controls = LiveSession.NewControls()
+                controls.Throttle = 1
+                LiveSession.SetControls(session, controls)
+                StepSeconds(session, 400)
+                ExpectEqual(session.Phase, "Finished", id)
+                ExpectEqual(session.Crashes, 0, `{id} {entrant.Name} crashes`)
+                ExpectTrue(session.LapTimes[1] and session.LapTimes[1].Valid, `{id} {entrant.Name} valid lap`)
+            end
+        end
+    end)
+
+    test.Case("rider aids: fast left-right flicks are ridden without crashing, slowed for the flick", function()
+        local getTrack = LiveSession.GetTrack
+        local cases = {
+            { 400, 250, 40, "Bike", "Supersport" },
+            { 300, 300, 30, "LiterCP4", "Superbike" },
+            { 500, 500, 60, "LiterCP4", "Superbike" },
+        }
+        for _, case in cases do
+            local first, second, angle = case[1], case[2], math.rad(case[3])
+            local track = Track.Build({
+                Id = "ESS", Name = "Ess", Kind = "Straight", DefaultLaps = 1, Width = 14,
+                Segments = {
+                    { Length = 600 },
+                    { Length = first * angle, Radius = first, Turn = 1 },
+                    { Length = second * angle, Radius = second, Turn = -1 },
+                    { Length = 600 },
+                },
+            } :: any)
+            LiveSession.GetTrack = function() return track end
+            local session = New(Entrant(case[4], case[5]), Settings("TopSpeed", "Automatic", 1, true))
+            LiveSession.GetTrack = getTrack
+            local controls = LiveSession.NewControls()
+            controls.Throttle = 1
+            LiveSession.SetControls(session, controls)
+            local name = `{first}/{second} {case[5]}`
+            local widest = 0
+            for _ = 1, 50 * 240 do
+                LiveSession.Step(session)
+                if session.Phase == "Running" then widest = math.max(widest, math.abs(session.Offset)) end
+                if session.Phase == "Finished" then break end
+            end
+            ExpectEqual(session.Phase, "Finished", name)
+            ExpectEqual(session.Crashes, 0, `{name} crashes`)
+            ExpectTrue(widest < 3, `{name} stays near the line ({widest} m)`)
+
+            -- The flick is planned below the slower curve's own speed
+            local profile = session.SpeedProfile :: RaceDriver.SpeedProfile
+            local plain = RaceDriver.BuildProfile(session.Vehicle, track, LiveSession.ASSIST_GRIP, LiveSession.ASSIST_DECELERATION)
+            local junction = 600 + first * angle
+            ExpectTrue(RaceDriver.GetProfileSpeed(profile, junction) < RaceDriver.GetProfileSpeed(plain, junction + 5) * 0.9, `{name} slowed for the flick`)
+        end
+    end)
+
+    test.Case("rider aids: A/D move the line across the track, and the bike follows it", function()
+        local session = New(Entrant("Bike", "Supersport"), Settings("TopSpeed", "Automatic", 1, true))
+        local controls = LiveSession.NewControls()
+        controls.Throttle = 0.5
+        LiveSession.SetControls(session, table.clone(controls))
+        StepSeconds(session, LiveSession.COUNTDOWN + 4)
+        controls.Steer = -1 -- left
+        LiveSession.SetControls(session, table.clone(controls))
+        StepSeconds(session, 0.8)
+        controls.Steer = 0
+        LiveSession.SetControls(session, table.clone(controls))
+        StepSeconds(session, 4)
+        ExpectNear(session.LineOffset, 4, 1e-6, "the line moved 4 m left and stays there")
+        ExpectNear(session.Offset, 4, 0.5, "the bike rides on it")
+        ExpectEqual(session.Crashes, 0)
+        local edge = session.Track.Width / 2 - LiveSession.LINE_EDGE
+        controls.Steer = 1
+        LiveSession.SetControls(session, table.clone(controls))
+        StepSeconds(session, 6)
+        ExpectNear(session.LineOffset, -edge, 1e-6, "never past the tarmac")
+    end)
+
     test.Case("shift counters: a repeated packet shifts once; Manual refuses without the clutch", function()
         local session = New(Entrant("Bike", "Supersport"), Settings("TimeTrial", "Sequential"))
         StepSeconds(session, LiveSession.COUNTDOWN + 0.05)
@@ -292,6 +378,10 @@ return function(test: TestRunner.TestContext)
         local start = LiveRequest.SanitizeStart(good)
         ExpectTrue(start ~= nil, "valid request")
         ExpectEqual((start :: any).Settings.Laps, LiveSession.MAX_LAPS)
+        ExpectEqual((start :: any).Settings.SteeringAssist, true, "aids default on")
+        local noAids = LiveRequest.SanitizeStart({ Entrant = entrant, Mode = "TimeTrial", TrackId = "ROAD_COURSE", Laps = 1, Transmission = "Manual", SteeringAssist = false, BrakingAssist = "yes" }) :: any
+        ExpectEqual(noAids.Settings.SteeringAssist, false)
+        ExpectEqual(noAids.Settings.BrakingAssist, true)
         ExpectEqual(LiveRequest.SanitizeStart({ Entrant = entrant, Mode = "Teleport", TrackId = "ROAD_COURSE", Laps = 1, Transmission = "Manual" }), nil)
         ExpectEqual(LiveRequest.SanitizeStart({ Entrant = entrant, Mode = "TimeTrial", TrackId = "TOP_SPEED_STRAIGHT", Laps = 1, Transmission = "Manual" }), nil)
         ExpectTrue(LiveRequest.SanitizeStart({ Entrant = entrant, Mode = "TopSpeed", TrackId = "", Laps = 0 / 0, Transmission = "Automatic" }) ~= nil, "laps ignored outside time trials")

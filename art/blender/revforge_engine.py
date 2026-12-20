@@ -27,10 +27,16 @@ def Ids(*ids):
     return dict(zip(CATEGORIES, ids))
 
 
+def LineupIds(family):
+    """The class lineup names every part <PREFIX>_<family>; the supercharged four adds its blower."""
+    ids = dict(zip(CATEGORIES, (f"{p}_{family}" for p in ("BLK", "CRK", "PST", "ROD", "HEAD", "CAM", "INT", "EXH", "FLY"))))
+    if family == "I4_998_SC":
+        ids["Turbo"] = "SC_I4_998_SC"
+    return ids
+
+
 # (family, builder, spec, catalogue ids per category, extra crank (id, pins) built on the same case)
 FAMILIES = [
-    ("S1_690_SM", "Inline", BK.SINGLE, Ids("BLK_S1_690_SM", "CRK_80_S1", "PST_105_FORGED_S1", "ROD_140_S1", "HEAD_S1_690_SM",
-                                           "CAM_S1_230", "INT_S1_TB", "EXH_S1", "FLY_S1_ROTOR"), None),
     ("P2_700_PT", "Inline", BK.TWIN, Ids("BLK_P2_700_PT", "CRK_686_P2", "PST_80_FORGED_P2", "ROD_118_P2", "HEAD_P2_700_PT",
                                          "CAM_P2_235", "INT_P2_TB", "EXH_P2_21", "FLY_P2_ROTOR"), None),
     ("I3_890_CP", "Inline", BK.CP3, Ids("BLK_I3_890_CP", "CRK_621_CP3", "PST_78_FORGED_CP3", "ROD_104_CP3", "HEAD_I3_890_CP",
@@ -41,11 +47,13 @@ FAMILIES = [
                                           "CAM_SS_245", "INT_SS_ITB", "EXH_SS_421", "FLY_SS_ROTOR"), None),
     ("I4_1000_SB", "Inline", BK.SB1000, Ids("BLK_I4_1000_SB", "CRK_536_FLAT", "PST_77_FORGED_SB", "ROD_102_SB", "HEAD_I4_1000_SB",
                                             "CAM_SB_255", "INT_SB_ITB", "EXH_SB_421", "FLY_SB_ROTOR"), ("CRK_536_CROSS", BK.CROSSPLANE)),
-    ("V2_1000_VT", "V", V4M.VTWIN, Ids("BLK_V2_1000_VT", "CRK_66_V2", "PST_98_FORGED_V2", "ROD_124_V2", "HEAD_V2_1000_VT",
-                                       "CAM_V2_235", "INT_V2_TB", "EXH_V2_21", "FLY_V2_ROTOR"), None),
     ("V4_1000_SB", "V", V4M.V4, Ids("BLK_V4_1000_SB", "CRK_484_V4", "PST_81_FORGED_V4", "ROD_93_V4", "HEAD_V4_1000_SB",
                                     "CAM_V4_250", "INT_V4_ITB", "EXH_V4_SB", "FLY_V4_ROTOR"), None),
-]
+    # The 1103 shares the V4 R top end: only its own crankcase and crank are exported
+    ("V4_1103_SB", "V", V4M.V4_1103, {"Block": "BLK_V4_1103_SB", "Crankshaft": "CRK_535_V4"}, None),
+    ("V2_955_SS", "V", V4M.VTWIN, LineupIds("V2_955_SS"), None),
+] + [(f, "Inline", getattr(BK, f), LineupIds(f), None) for f in (
+    "P2_321_SP", "I4_399_SP", "P2_451_SP", "P2_649_SP", "I4_636_SS", "I4_749_SS", "I3_660_SS", "I4_998_CP", "I4_999_RR", "I4_998_SC")]
 
 CATEGORY = {"BLK": "Block", "CRK": "Crankshaft", "PST": "Pistons", "ROD": "ConnectingRods", "HEAD": "CylinderHead",
             "CAM": "Camshaft", "INT": "Intake", "EXH": "Exhaust", "FLY": "Flywheel"}
@@ -126,7 +134,12 @@ def Grouped(parts, ids):
     """Catalogue id -> objects, for every category but the pistons and rods (exported standalone)."""
     for o in parts["Pistons"] + parts["ConnectingRods"]:
         bpy.data.objects.remove(o)
-    return {ids[c]: list(parts[c]) for c in CATEGORIES if c not in ("Pistons", "ConnectingRods")}
+    keep = {c: ids[c] for c in ids if c not in ("Pistons", "ConnectingRods")}
+    for c, objs in parts.items():
+        if c not in keep and c not in ("Pistons", "ConnectingRods"):
+            for o in objs:
+                bpy.data.objects.remove(o)
+    return {pid: list(parts[c]) for c, pid in keep.items()}
 
 
 def Family(family, builder, spec, ids, extraCrank):
@@ -150,9 +163,10 @@ def Family(family, builder, spec, ids, extraCrank):
         exportAngle = s["Tilt"]
     out = Grouped(parts, ids)
     col = K.Collection("Standalone")
-    p, r = Standalone(s, col, ids["Pistons"], ids["ConnectingRods"])
-    out[ids["Pistons"]] = [p]
-    out[ids["ConnectingRods"]] = [r]
+    if "Pistons" in ids:
+        p, r = Standalone(s, col, ids["Pistons"], ids["ConnectingRods"])
+        out[ids["Pistons"]] = [p]
+        out[ids["ConnectingRods"]] = [r]
     if extraCrank:
         cid, pins = extraCrank
         s2 = dict(s)

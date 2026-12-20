@@ -18,6 +18,14 @@ Track surface: tarmac, then a kerb, then grass (gravel on the outside of corners
 more drag, then a barrier. Riding with the bike's centre past the kerb for OFF_TRACK_TIME makes the
 lap invalid (it still counts towards the session but cannot be a best lap or a record).
 
+Rider aids (both on unless the settings turn them off):
+- Steering assist: the bike follows the track by itself, leaning for each corner (the curve a
+  moment ahead, plus a damped pull back onto its line). A/D move that line across the track
+  instead of leaning directly. Off: A/D ask for a share of the bike's maximum lean.
+- Braking assist: the bike brakes for corners it would arrive at too fast (corner speeds planned at
+  ASSIST_GRIP of the tyres' grip, as RaceDriver plans them) and holds the throttle back until then.
+  The player's own brake still works on top.
+
 Crashes: a lowside, highside, loop, endo or the barrier puts the bike down. It slides to a stop,
 and after CRASH_RESET_TIME it is put back upright on the centreline where it fell, in first gear
 with the clutch in. The clock keeps running and that lap is invalid.
@@ -28,6 +36,7 @@ local RaceTypes = require("./RaceTypes")
 local TrackTypes = require("./TrackTypes")
 local Track = require("./Track")
 local DragRace = require("./DragRace")
+local RaceDriver = require("./RaceDriver")
 local TrackConfig = require("../../Race/TrackConfig")
 local EngineTypes = require("../Engine/EngineTypes")
 local EngineSimulator = require("../Engine/EngineSimulator")
@@ -51,7 +60,7 @@ export type LiveControls = {
     Clutch: number, -- Pedal 0 (released) to 1 (pressed)
     ShiftUps: number,
     ShiftDowns: number,
-    Steer: number, -- -1 (lean left) to 1 (lean right), a share of the bike's maximum lean
+    Steer: number, -- -1 (left) to 1 (right): with steering assist, moves the line across the track; without, a share of the bike's maximum lean
 }
 
 export type LiveSettings = {
@@ -59,6 +68,8 @@ export type LiveSettings = {
     TrackId: string, -- Circuit id for TimeTrial; ignored by Drag and TopSpeed
     Laps: number, -- TimeTrial only
     Transmission: TransmissionMode,
+    SteeringAssist: boolean?, -- nil = on
+    BrakingAssist: boolean?, -- nil = on
 }
 
 export type LapRecord = {
@@ -133,7 +144,10 @@ export type LiveSession = {
     LapDistance: number, -- m along the lap where the bike is (projection hint)
     StartLapDistance: number, -- LapDistance on the grid (straights)
     Offset: number, -- m from the centreline, positive left
+    TrackHeading: number, -- rad, the centreline's heading beside the bike
     Surface: TrackTypes.SurfaceKind,
+    LineOffset: number, -- m from the centreline the steering assist follows, positive left
+    SpeedProfile: RaceDriver.SpeedProfile?, -- Corner speeds for the braking assist
     CrashTimer: number?, -- s until the bike is put back up; nil while riding
     Crashes: number,
 
@@ -165,6 +179,16 @@ LiveSession.DRAG_LANE_OFFSET = 2.24 -- m left of the strip's centreline: the lef
 LiveSession.TRAP_LENGTH = 20 -- m before the finish over which trap speed is averaged
 LiveSession.SIXTY_FEET = 60 * 0.3048 -- m
 LiveSession.TOP_SPEED_TRACK = "TOP_SPEED_STRAIGHT"
+LiveSession.LINE_RATE = 5 -- m/s the steering assist's line moves across the track at full A/D
+LiveSession.LINE_EDGE = 1 -- m the line stays inside the tarmac's edge
+LiveSession.ASSIST_PREVIEW = 0.45 -- s ahead the steering assist reads the curve (about how long the lean takes)
+LiveSession.ASSIST_LINE_GAIN = 1.4 -- m/s^2 of side acceleration per m off the line (calibration)
+LiveSession.ASSIST_DAMPING = 2.2 -- m/s^2 per m/s of sideways speed across the track (calibration)
+LiveSession.ASSIST_PULL_LIMIT = 4 -- m/s^2, most the assist adds to get back onto the line
+LiveSession.ASSIST_GRIP = 0.72 -- Share of the 1D grip the braking assist plans corners with (lean assist holds about this much)
+LiveSession.ASSIST_DECELERATION = 5 -- m/s^2 the braking assist plans with: braking done mostly upright, before the turn-in (estimate)
+LiveSession.ASSIST_REVERSAL = 0.85 -- Share of the corner speed the braking assist allows through a left-right flick (calibration)
+LiveSession.ASSIST_BRAKE_GAIN = 0.4 -- Brake per m/s over the planned speed
 LiveSession.MAX_STEPS_PER_ADVANCE = VehicleSimulator.MAX_STEPS_PER_ADVANCE
 
 -- Both lanes of the strip, walled in a metre past the tarmac
@@ -252,7 +276,10 @@ function LiveSession.New(entrant: Entrant, settings: LiveSettings): (LiveSession
         LapDistance = gridDistance,
         StartLapDistance = gridDistance,
         Offset = gridOffset,
+        TrackHeading = heading,
         Surface = "Tarmac",
+        LineOffset = gridOffset,
+        SpeedProfile = if settings.BrakingAssist ~= false then RaceDriver.BuildProfile(prepared.Vehicle, track, LiveSession.ASSIST_GRIP, LiveSession.ASSIST_DECELERATION, LiveSession.ASSIST_REVERSAL) else nil,
         CrashTimer = nil,
         Crashes = 0,
 
@@ -356,15 +383,54 @@ local function StepCountdown(session: LiveSession, dt: number)
     end
 end
 
-local function SetDriveInputs(session: LiveSession)
+-- Steering assist: the side acceleration the track's curve needs a moment ahead (the lean takes
+-- that long to build), plus a well-damped pull back onto the line, turned into a lean
+local function GetAssistedLean(session: LiveSession): number
+    local bike = session.Bike
+    local speed = math.max(bike.VelocityX, 0)
+    local track = session.Track
+    local segment = Track.GetSegment(track, session.LapDistance + speed * LiveSession.ASSIST_PREVIEW)
+    local curvature = 0
+    if segment.Radius then
+        curvature = segment.Turn / math.max(segment.Radius - segment.Turn * session.LineOffset, 1)
+    end
+    local driftAngle = (bike.Heading - session.TrackHeading + math.pi) % (2 * math.pi) - math.pi
+    local sideways = speed * math.sin(driftAngle) -- m/s toward the left of the track
+    local pull = math.clamp(LiveSession.ASSIST_LINE_GAIN * (session.LineOffset - session.Offset), -LiveSession.ASSIST_PULL_LIMIT, LiveSession.ASSIST_PULL_LIMIT)
+    local lateral = speed * speed * curvature + pull - LiveSession.ASSIST_DAMPING * sideways
+    local lean = BikeDynamics.GetLeanForLateralAcceleration(session.Setup, lateral, 0)
+    return math.clamp(lean, -session.Setup.MaxLean, session.Setup.MaxLean)
+end
+
+local function SetDriveInputs(session: LiveSession, dt: number)
     local controls = session.Controls
     local input = session.Input
-    local mode = session.Settings.Transmission
+    local settings = session.Settings
+    local mode = settings.Transmission
+    local steer = math.clamp(controls.Steer, -1, 1)
 
     session.LaunchStep += 1
     input.Throttle = controls.Throttle
     input.Brake = controls.Brake
-    input.LeanTarget = -math.clamp(controls.Steer, -1, 1) * session.Setup.MaxLean
+    if settings.SteeringAssist ~= false then
+        local edge = math.max(session.Track.Width / 2 - LiveSession.LINE_EDGE, 0)
+        session.LineOffset = math.clamp(session.LineOffset - steer * LiveSession.LINE_RATE * dt, -edge, edge)
+        input.LeanTarget = GetAssistedLean(session)
+    else
+        input.LeanTarget = -steer * session.Setup.MaxLean
+    end
+    local profile = session.SpeedProfile
+    if profile then
+        local speed = session.Bike.VelocityX
+        -- With the steering assist on, the lean builds ASSIST_PREVIEW ahead of the curve, so the
+        -- braking finishes that much earlier too: a lean reversal never starts on the brakes
+        local lead = if settings.SteeringAssist ~= false then speed * LiveSession.ASSIST_PREVIEW else 0
+        local over = speed - RaceDriver.GetTarget(profile, session.LapDistance + lead, speed)
+        if over > 0 then
+            input.Brake = math.max(input.Brake, math.clamp(over * LiveSession.ASSIST_BRAKE_GAIN, 0, 1))
+            input.Throttle = 0
+        end
+    end
     if mode == "Manual" then
         input.ClutchPedal = VehicleSimulator.GetPedalForMode(mode, controls.Clutch)
         return
@@ -389,6 +455,7 @@ local function Locate(session: LiveSession)
     session.Progress += delta
     session.LapDistance = point.Distance
     session.Offset = point.Offset
+    session.TrackHeading = point.Heading
     session.Surface = Track.GetSurface(track, point.Segment, point.Offset)
 end
 
@@ -488,6 +555,7 @@ local function StepCrashed(session: LiveSession, dt: number)
     powertrain.RiderThrottleCut = 0
     session.LaunchStep = 0
     session.Offset = 0
+    session.LineOffset = 0
     session.Surface = "Tarmac"
 end
 
@@ -502,7 +570,7 @@ local function StepRunning(session: LiveSession, dt: number)
         Locate(session)
     else
         ApplyShifts(session)
-        SetDriveInputs(session)
+        SetDriveInputs(session, dt)
         SetSurface(session)
         BikeDynamics.Step(session.Vehicle, session.Setup, session.Engine, bike, session.Input, dt)
         Locate(session)

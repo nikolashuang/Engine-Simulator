@@ -15,6 +15,7 @@ local LiveRequest = require(Shared.Simulation.Race.LiveRequest)
 local VehicleBuild = require(Shared.Simulation.Vehicle.VehicleBuild)
 local EngineMileage = require(Shared.Simulation.Engine.EngineMileage)
 local EngineTypes = require(Shared.Simulation.Engine.EngineTypes)
+local EngineGeometry = require(Shared.Simulation.Engine.EngineGeometry)
 local PlayerProfile = require(Shared.Simulation.Profile.PlayerProfile)
 local LapRecordService = require(script.Parent.LapRecordService)
 local ProfileService = require(script.Parent.ProfileService)
@@ -197,6 +198,13 @@ function LiveRaceService.Start(player: Player, raw: any): any
             Parts = table.clone(vehicle.Parts),
             Kind = kind,
             Started = now, -- A new start replaces the vehicle the others see
+            Sound = { -- What the others' clients need to pick and scale this engine's sound
+                Layout = session.Engine.Layout,
+                CylinderCount = session.Engine.CylinderCount,
+                Litres = EngineGeometry.GetDisplacement(session.Engine) * 1000,
+                Crossplane = session.Engine.Crank.Arrangement == "Crossplane",
+                RevLimitRpm = session.Engine.Limits.RevLimitRpm,
+            },
         },
         Record = record,
         Recorded = nil,

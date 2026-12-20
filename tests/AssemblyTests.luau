@@ -102,6 +102,21 @@ return function(test: TestRunner.TestContext)
         end
     end)
 
+    test.Case("every preset is in exactly one bike class", function()
+        local seen = {}
+        for _, class in AssemblyConfig.CLASSES do
+            ExpectTrue(#class.Presets > 0, `{class.Id} is empty`)
+            for _, key in class.Presets do
+                ExpectTrue((AssemblyConfig.Presets :: any)[key] ~= nil, `{class.Id} lists unknown preset {key}`)
+                ExpectTrue(not seen[key], `{key} is in two classes`)
+                seen[key] = true
+            end
+        end
+        for _, key in AssemblyConfig.PRESET_ORDER do
+            ExpectTrue(seen[key], `{key} has no class`)
+        end
+    end)
+
     test.Case("building is deterministic", function()
         local a = EngineDyno.RunSweep(Config(Presets.Track))
         local b = EngineDyno.RunSweep(Config(Presets.Track))

@@ -90,8 +90,9 @@ local WHEELIE_CONTROL_ANGLE = math.rad(4)
 local WHEELIE_CONTROL_FRONT_SHARE = 0.2 -- Wheelie control also acts when the front carries less than this share of its static load
 local WHEELIE_CONTROL_LEAN = math.rad(10)
 local TC_COMBINED_SLIP = 0.95 -- Traction control acts when the rear's combined slip passes this (with drive)
-local ENGINE_BRAKE_CONTROL_SLIP = 0.6 -- Rear combined slip above which engine braking is taken away (with traction control)
-local SLIPPER_SHARE = 0.05 -- Slipper clutch: share of clutch capacity left for engine braking (estimate)
+local ENGINE_BRAKE_CONTROL_SLIP = 0.04 -- Rear overrun slip ratio above which engine braking is taken away (with traction control; also when the rear is past its peak)
+local ENGINE_BRAKE_CONTROL_SHARE = 0.05 -- Share of clutch capacity engine brake control leaves (estimate)
+local SLIPPER_SHARE = 0.25 -- Slipper clutch: share of clutch capacity left on overrun; above the engine's own drag, so engine braking stays locked and only downshift spikes slip (estimate)
 local CUT_RATE = 20 -- 1/s (ignition and throttle cut together)
 local RECOVER_RATE = 4 -- 1/s
 local MAX_CUT = 0.95
@@ -272,11 +273,12 @@ end
 -- Largest steady lateral acceleration (m/s^2) the tyres allow now. In a steady turn the yaw moments
 -- balance, so each tyre must carry the share of the side force its end of the bike weighs statically
 -- (front: b / L), whatever its load; drive or braking force uses part of each tyre's grip first.
-function BikeDynamics.GetGripLimitedLateral(setup: BikeSetupData, state: BikeState, frontLoad: number, rearLoad: number, surface: number): number
+-- ignoreDrive: as if neither tyre were driving or braking
+function BikeDynamics.GetGripLimitedLateral(setup: BikeSetupData, state: BikeState, frontLoad: number, rearLoad: number, surface: number, ignoreDrive: boolean?): number
     local function Available(tyre: DynamicsTypes.TyreSetup, wheel: WheelState, load: number): number
         if load <= 0 then return 0 end
         local frictionX, frictionY = Tyre.GetPeakFriction(tyre, load, surface)
-        local used = math.min(math.abs(wheel.ForceX) / (frictionX * load), 1)
+        local used = if ignoreDrive then 0 else math.min(math.abs(wheel.ForceX) / (frictionX * load), 1)
         return frictionY * load * math.sqrt(1 - used * used)
     end
     local mass, wheelbase = setup.Mass, setup.Wheelbase
@@ -462,9 +464,10 @@ function BikeDynamics.Step(vehicle: VehicleConfiguration, setup: BikeSetupData, 
         if setup.SlipperClutch and lockTorque < 0 then
             -- The ramps lift the plates on overrun, so engine braking cannot lock the rear
             capacity = math.min(capacity, drivetrain.ClutchMaxTorque * SLIPPER_SHARE)
-            if setup.TractionControl and state.Rear.CombinedSlip > ENGINE_BRAKE_CONTROL_SLIP then
-                -- Engine brake control: the ECU cracks the throttle so a sliding rear gets no engine braking
-                capacity = 0
+            if setup.TractionControl and (state.Rear.SlipRatio < -ENGINE_BRAKE_CONTROL_SLIP or state.Rear.CombinedSlip > 1) then
+                -- Engine brake control: once the rear is dragged past its grip the ECU cracks the
+                -- throttle, so almost no engine braking reaches it but the revs stay with the road
+                capacity = math.min(capacity, drivetrain.ClutchMaxTorque * ENGINE_BRAKE_CONTROL_SHARE)
             end
         end
 
@@ -638,10 +641,15 @@ function BikeDynamics.Step(vehicle: VehicleConfiguration, setup: BikeSetupData, 
     local lifting = setup.WheelieControl and (state.Wheelie > WHEELIE_CONTROL_ANGLE or frontLight)
     -- Lean assist: drive force uses grip the turn needs, and driving hard takes load off the front;
     -- the rider rolls the throttle back before either tyre is left short for the lean
+    -- It is the lean the rider wants that counts (up to what the tyres could hold without drive):
+    -- otherwise driving keeps the lean down and the low lean never asks for the throttle back
     local overDriven = false
     if setup.LeanAssist and accelerationX > 0 then
         local available = BikeDynamics.GetGripLimitedLateral(setup, state, frontLoad, rearLoad, surface)
-        overDriven = math.abs(NeededLateral(setup, state)) > available * LEAN_ASSIST_DRIVE_MARGIN
+        local undriven = BikeDynamics.GetGripLimitedLateral(setup, state, frontLoad, rearLoad, surface, true)
+        local asked = BikeSetup.GetLateralAccelerationForLean(setup, math.min(math.abs(input.LeanTarget), setup.MaxLean), math.abs(state.HangOff)) * GRAVITY
+        local wanted = math.max(math.abs(NeededLateral(setup, state)), math.min(asked, undriven * LEAN_ASSIST_MARGIN))
+        overDriven = wanted > available * LEAN_ASSIST_DRIVE_MARGIN
     end
     if (spinning or lifting or overDriven) and input.Throttle > 0 then
         powertrain.RiderThrottleCut = math.min(powertrain.RiderThrottleCut + CUT_RATE * dt, MAX_CUT)

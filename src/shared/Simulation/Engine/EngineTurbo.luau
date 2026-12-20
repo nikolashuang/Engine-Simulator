@@ -19,7 +19,10 @@ Reduced-order turbo on one shaft (speed w, inertia J):
 A small turbine nozzle spools early but chokes the engine with backpressure at high flow; a
 large compressor is efficient at high flow but needs exhaust energy the engine only has at high
 rpm. The wastegate holds boost at the ECU target once the turbine has more power than needed.
-Superchargers come later. All part values are (estimate); see docs/ENGINE_MODEL.md.
+
+A supercharger (DriveRatio set) uses the same compressor, geared to the crank: w = ratio * w_crank,
+so boost rises with engine speed and has no lag. There is no turbine or wastegate; the crank pays
+the compressor and bearing power as a drag torque (P / w_crank). All part values are (estimate); see docs/ENGINE_MODEL.md.
 
 ]]------------------------------------------------------------------------------------------
 
@@ -130,6 +133,21 @@ end
 
 function EngineTurbo.GetBearingLoss(turbo: TurboModel, shaftSpeed: number): number
     return turbo.BearingDrag * shaftSpeed * shaftSpeed
+end
+
+-- Impeller speed of a crank-driven supercharger
+function EngineTurbo.GetDrivenShaftSpeed(turbo: TurboModel, crankSpeed: number): number
+    local ratio = turbo.DriveRatio or 0
+    return math.clamp(ratio * crankSpeed, EngineTurbo.IDLE_SHAFT_SPEED, turbo.MaxShaftSpeed)
+end
+
+-- Torque the crank spends turning a supercharger that moves massFlow
+function EngineTurbo.GetDriveTorque(turbo: TurboModel, massFlow: number, crankSpeed: number): number
+    if not turbo.DriveRatio or crankSpeed <= 0 then return 0 end
+
+    local shaftSpeed = EngineTurbo.GetDrivenShaftSpeed(turbo, crankSpeed)
+    local power = EngineTurbo.GetCompressorPower(turbo, massFlow, shaftSpeed) + EngineTurbo.GetBearingLoss(turbo, shaftSpeed)
+    return power / crankSpeed
 end
 
 -- Advances the rotor by its energy, which stays stable at any speed

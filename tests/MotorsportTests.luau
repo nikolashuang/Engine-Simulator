@@ -55,6 +55,46 @@ return function(test: TestRunner.TestContext)
         end
     end)
 
+    test.Case("bike circuits: corners 45 m or wider, a full turn, and run-off never meets another part of the lap", function()
+        for _, id in { "VALLEY_GP", "COASTLINE_GP", "HARBOUR_PARK" } do
+            local track = Track.Build(TrackConfig.Get(id) :: any)
+            ExpectTrue(table.find(TrackConfig.CIRCUIT_ORDER, id) ~= nil, `{id} is listed`)
+            ExpectTrue(track.ClosureError < 1e-6, `{id} closure {track.ClosureError}`)
+            local _, _, heading = Track.GetPosition(Track.Build({ Id = id, Name = id, Kind = "Straight", DefaultLaps = 1, Segments = (TrackConfig.Get(id) :: any).Segments }), track.Length)
+            ExpectNear(heading, 2 * math.pi, 1e-9, `{id} ends heading along the start straight`)
+            for _, segment in track.Segments do
+                ExpectTrue(segment.Radius == nil or (segment.Radius :: number) >= 45, `{id} radius {segment.Radius}`)
+            end
+            -- Points more than 150 m apart along the lap stay further apart on the map than two
+            -- run-off areas and the road, so barriers never cross and projection stays unambiguous
+            local clearance = track.Width + 2 * track.RunOff
+            local points = {}
+            for distance = 0, track.Length, 10 do
+                local x, y = Track.GetPosition(track, distance)
+                table.insert(points, { distance, x, y })
+            end
+            local closest = math.huge
+            for i, a in points do
+                for j = i + 1, #points do
+                    local b = points[j]
+                    local along = b[1] - a[1]
+                    if math.min(along, track.Length - along) > 150 then
+                        closest = math.min(closest, math.sqrt((a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2))
+                    end
+                end
+            end
+            ExpectTrue(closest > clearance, `{id} closest {closest} m, needs {clearance}`)
+        end
+    end)
+
+    test.Case("bike circuits: the 600 and a liter bike both finish a lap, and the liter bike is quicker", function()
+        for _, id in { "VALLEY_GP", "COASTLINE_GP", "HARBOUR_PARK" } do
+            local race = CircuitRace.Run({ stock, Entrant("LiterI4", "Superbike") }, { TrackId = id, Laps = 1, MaxLapTime = 400 }) :: CircuitRace.CircuitResult
+            ExpectTrue(race.Lanes[1].Finished and race.Lanes[2].Finished, id)
+            ExpectTrue((race.Lanes[2].FinishTime :: number) < (race.Lanes[1].FinishTime :: number), id)
+        end
+    end)
+
     test.Case("track position: straight then a quarter circle by hand", function()
         local track = Track.Build({ Id = "T", Name = "T", Kind = "Straight", DefaultLaps = 1, Segments = { { Length = 100 }, { Length = 50 * math.pi / 2, Radius = 50, Turn = 1 } } })
         local x, y = Track.GetPosition(track, 60)

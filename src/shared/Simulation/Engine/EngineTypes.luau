@@ -116,6 +116,7 @@ export type TurboModel = {
     MaxExhaustTemperature: number, -- K
     WastegateGain: number, -- Opening per Pa of overboost (calibration)
     WastegateIntegralGain: number, -- Opening per Pa*s (calibration)
+    DriveRatio: number?, -- Crank-driven supercharger: impeller speed / crank speed; nil = exhaust turbo
 }
 
 -- Lumped cooling system: engine metal + coolant, and oil. Capacities and conductances are per litre
